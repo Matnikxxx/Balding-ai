@@ -1,4 +1,4 @@
-# BUILD STATUS — updated 2026-12-18 (milestone B)
+# BUILD STATUS — updated 2026-12-18 (milestone C)
 
 Legend: **WORKING+TESTED** · WORKING (untested) · UNFINISHED · BLOCKED
 
@@ -19,7 +19,7 @@ Legend: **WORKING+TESTED** · WORKING (untested) · UNFINISHED · BLOCKED
 | Full Screen with 2×/3× zoom | WORKING (untested) | |
 | Jobs survive reconnect; restart marks unfinished jobs failed (honest) | WORKING+TESTED | `test_results_survive_restart_...` |
 | Chart time from x-axis | UNFINISHED | shown as "not verified" ⇒ no session points |
-| Log This Trade | UNFINISHED (milestone C) | button disabled |
+| Log This Trade | WORKING+TESTED (milestone C) | `c_flow.js` |
 | Real screenshots from TradingView/MT4/MT5 phones | NOT TESTED | only synthetic charts so far — see risks |
 
 ## Milestone B — accounts, owner, wallet, payments, referrals
@@ -45,11 +45,32 @@ Legend: **WORKING+TESTED** · WORKING (untested) · UNFINISHED · BLOCKED
 | Admin: stats cards, pending first, reviewed history, user search, Set/Add/Reset with before/after + reason, Unlimited extend/revoke, adjustment history, scans with notes/archive, referral stats | WORKING+TESTED (API) | `test_9_set_add_reset_with_audit`; browser screens checked by eye |
 | Customer A cannot open B's scan, screenshot, order, proof | WORKING+TESTED | `test_11_customer_a_cannot_open_customer_b_records` |
 | Last 20 valid signals history | WORKING+TESTED | outcome always UNVERIFIED until milestone D |
-| Admin market/timeframe performance, cost monitor, pause switch, landing/testimonial editing | UNFINISHED | milestones C/D |
+| Admin landing tagline / live counters toggle / testimonials (hidden until published) | WORKING+TESTED (C) | `test_site_settings_and_testimonials` |
+| Admin market/timeframe performance, cost monitor, pause switch | UNFINISHED | milestone D |
 
-## Milestones C–D
-UNFINISHED: MTF, Scan All, journal, calculator, PWA, public pages (C); outcome tracking, /accuracy, backtests, cost monitor, backups, readiness screen (D).
+## Milestone C — MTF, Scan All, journal, calculator, PWA, public pages
+| Feature | Status | Evidence |
+|---|---|---|
+| MTF toggle (per account, dashboard) + second screenshot through the same preview/crop | WORKING+TESTED | `c_flow.js` (c03, c04) |
+| MTF rule: HTF map 5M→15M, 15M/30M→1H, 1H→4H, 4H→1D; 1D = Not applicable; bias = last BOS/CHoCH on completed HTF candles; +10 CONFIRMED / −10 CONFLICT / 0 NEUTRAL / 0 NOT VERIFIED; applied once, clamped 0–100 | WORKING+TESTED | `test_mtf_confirm_and_conflict`, `test_mtf_neutral` |
+| NOT VERIFIED: missing, other market, wrong timeframe, last prices disagree, uploads >15 min apart, unreadable | WORKING+TESTED | `test_mtf_not_verified_cases` |
+| MTF result section: both timeframes, status, reason, HTF screenshot with the break marked | WORKING+TESTED | c05 screenshot |
+| Scan All 18 Markets: multi-upload, auto-match by chart title, manual Add/Replace, readability + market/timeframe/duplicate check BEFORE paying | WORKING+TESTED | `test_batch_precheck_before_payment`, c08 |
+| Confirm screen with price and balance; 5 credits once (even if all NO TRADE); blocked below 5; owner/Unlimited 0; double tap = one charge | WORKING+TESTED | `test_batch_charges_5_once_even_if_no_trade`, `test_batch_blocked_below_5_and_owner_free`, c09 (double-click) |
+| Progress "N of 18 checked", resume after reload/restart, refund once on crash | WORKING+TESTED | restart part of `test_batch_charges_5_once…`, `test_batch_crash_refunds_once` |
+| Results: signals by confluence, NO TRADE with reason, failures; items say "Included in batch" | WORKING+TESTED | c10 |
+| Journal: one entry per signal, read-only scanner levels, fills/fees/broker P&L/exit/emotion/notes(500), filters, summary, CSV (formula-safe, no-store), private | WORKING+TESTED | `test_journal_*`, c07 |
+| Summary maths: skipped ≠ loss, unknown P&L not counted as zero, win rate shows its denominator | WORKING+TESTED | `test_journal_summary_unknown_and_skipped` |
+| Position-size calculator: spot FX only (100,000/lot, 0.01 step, rounded down), user-entered quote→ZAR rate, estimates labelled; other instruments "Position size unavailable" | WORKING+TESTED | `test_position_size_maths`, c06 |
+| Bottom nav Home / Accuracy / Journal / Profile (+Admin); Accuracy is an honest "no figures yet" page | WORKING+TESTED | screenshots |
+| Landing (how it works, labelled illustrative fictional example, ICT explanations, 18 markets, 6 price cards, FAQ, footer), /about, /faq | WORKING+TESTED | c01, c02 |
+| PWA: manifest, icons 192/512/maskable/apple 180/favicon, service worker caching only the public shell, never /api; offline paid action refused at once, nothing queued | WORKING+TESTED | `test_pwa_files_and_cache_policy`, offline + post-logout cache check in `c_flow.js` |
+| "Add to Home Screen" on a real iPhone/Android | NOT TESTED | emulated Chromium only |
+| MTF inside Scan All | NOT OFFERED | would need 36 uploads; the page says so |
+
+## Milestone D
+UNFINISHED: outcome tracking, /accuracy figures, backtests, cost monitor + pause switch, backups, readiness screen.
 BLOCKED: backtests + outcome tracking need a licensed historical data source (none approved); password-reset email needs an email provider.
 
 ## Next exact task
-Milestone C step 1: Multi-Timeframe Confirmation toggle (saved per account) and second-screenshot flow, using only higher-timeframe candles closed by the primary decision time.
+Milestone D step 1: outcome-tracking design that needs no paid data source (customer-confirmed outcomes from later screenshots), and the owner cost monitor + pause switch. Ask the owner before connecting any paid data provider.

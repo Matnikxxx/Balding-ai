@@ -24,9 +24,9 @@ function watch(p, who){ p.on('pageerror', e=>errs.push(who+' PAGEERR '+e.message
   await c.screenshot({path:OUT+'/03_zero_credits.png'});
   c.on('dialog', d => { console.log('cust dialog:', d.message()); d.accept(); });
   await c.setInputFiles('#file', CHART); await c.click('#btn-continue'); await c.waitForSelector('#s-confirm:not([hidden])');
-  await c.click('#btn-analyze'); await c.waitForURL(/pricing/); await c.waitForSelector('.pack');
+  await c.click('#btn-analyze'); await c.waitForURL(/pricing/); await c.waitForSelector('#s-page .pack');
   await c.screenshot({path:OUT+'/04_pricing.png', fullPage:true});
-  await c.click('.pack >> nth=0 >> button'); await c.waitForURL(/checkout/); await c.waitForSelector('#s-page form.form');
+  await c.click('#s-page .pack >> nth=0 >> button'); await c.waitForURL(/checkout/); await c.waitForSelector('#s-page form.form');
   const ref = await c.getAttribute('input[name=reference]','placeholder');
   await c.screenshot({path:OUT+'/05_checkout.png', fullPage:true});
   await c.fill('input[name=reference]', ref); await c.setInputFiles('input[name=proof]', PROOF);

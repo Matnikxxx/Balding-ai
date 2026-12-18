@@ -6,6 +6,11 @@
 <meta name="theme-color" content="#05070f">
 <title>Balding AI — Chart Scanner</title>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="description" content="Upload your own chart screenshot. Balding AI reads the candles and prices and explains ICT/SMC price action: LONG, SHORT or NO TRADE.">
 </head>
 <body>
 <header class="top">
@@ -26,6 +31,7 @@
     <a class="big-btn" href="#/register">Create Account</a>
     <div class="row"><a class="btn wide" href="#/pricing">See Pricing</a><a class="btn wide ghost" href="#/login">Log in</a></div>
     <p class="hint">Scans use credits. New accounts start with 0 credits.</p>
+    <div id="landing-more"></div>
   </section>
 
   <!-- auth -->
@@ -41,6 +47,7 @@
 
   <!-- 1. upload -->
   <section id="s-upload" class="screen">
+    <div id="dash"></div>
     <label class="big-btn" for="file" id="upload-label">
       <span class="ico" aria-hidden="true">⬆</span> Upload Chart Screenshot
     </label>
@@ -80,6 +87,7 @@
     <div class="grid" id="market-btns"></div>
     <div class="pills" id="tf-pills"></div>
     <div id="mismatch" class="card warn" hidden></div>
+    <div id="mtf-step" class="card small" hidden></div>
     <button id="btn-analyze" class="big-btn" disabled>Analyze My Chart</button>
     <button id="btn-back" class="btn ghost wide">Back</button>
   </section>
@@ -124,12 +132,13 @@
 
 <nav class="bottom" id="bottom-nav" hidden aria-label="Main">
   <a href="#/" data-nav="home"><span aria-hidden="true">⌂</span>Home</a>
-  <a href="#/history" data-nav="history"><span aria-hidden="true">☰</span>History</a>
-  <a href="#/pricing" data-nav="pricing"><span aria-hidden="true">R</span>Pricing</a>
+  <a href="#/accuracy" data-nav="accuracy"><span aria-hidden="true">%</span>Accuracy</a>
+  <a href="#/journal" data-nav="journal"><span aria-hidden="true">✎</span>Journal</a>
   <a href="#/profile" data-nav="profile"><span aria-hidden="true">☺</span>Profile</a>
   <a href="#/admin" data-nav="admin" id="nav-admin" hidden><span aria-hidden="true">★</span>Admin</a>
 </nav>
 <script src="/static/app.js"></script>
 <script src="/static/account.js"></script>
+<script src="/static/pages.js"></script>
 </body>
 </html>

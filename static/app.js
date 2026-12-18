@@ -10,7 +10,7 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const k of kids.flat()) if (k != null) n.append(k.nodeType ? k : document.createTextNode(String(k)));
   return n;
 };
-const S = { blob: null, url: null, upload: null, market: null, tf: null, cat: null, keepMismatch: false,
+const S = { pickFor: null, htf: null, blob: null, url: null, upload: null, market: null, tf: null, cat: null, keepMismatch: false,
             scanId: null, result: null, view: "annot", showPrices: false, active: null, meta: null };
 
 function show(id) {
@@ -21,7 +21,11 @@ function show(id) {
 let CSRF = null;
 async function api(path, opts = {}, retried = false) {
   const headers = { ...(opts.headers || {}) };
-  if (opts.method && opts.method !== "GET") headers["X-CSRF-Token"] = CSRF || "";
+  if (opts.method && opts.method !== "GET") {
+    // never queue a paid or account action while offline: fail now, nothing is sent or charged
+    if (!navigator.onLine) throw Object.assign(new Error("You are offline. Nothing was sent and no credits were used."), { status: 0 });
+    headers["X-CSRF-Token"] = CSRF || "";
+  }
   const r = await fetch(path, { credentials: "same-origin", cache: "no-store", ...opts, headers });
   let body = null;
   try { body = await r.json(); } catch { /* non-json */ }
@@ -96,14 +100,19 @@ $("#btn-apply-crop").onclick = () => {
   cv.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh); // full resolution, keeps wick detail
   cv.toBlob((b) => setPreview(b), "image/png");
 };
-$("#btn-cancel").onclick = () => { S.blob = null; show("s-upload"); };
+$("#btn-cancel").onclick = () => {
+  S.blob = null;
+  if (S.pickFor === "htf") { S.pickFor = null; show("s-confirm"); } else show("s-upload");
+};
 $("#btn-continue").onclick = async () => {
   const b = $("#btn-continue");
   b.disabled = true; b.textContent = "Uploading…";
   try {
     const fd = new FormData();
     fd.append("image", S.blob, "chart.png");
-    S.upload = await api("/api/uploads", { method: "POST", body: fd });
+    const up = await api("/api/uploads", { method: "POST", body: fd });
+    if (S.pickFor === "htf") { S.htf = up; S.pickFor = null; renderConfirm(); show("s-confirm"); return; }
+    S.upload = up; S.htf = null;
     await openConfirm();
   } catch (e) { alert(e.message || "Upload did not finish. Please try again."); }
   finally { b.disabled = false; b.textContent = "Continue"; }
@@ -146,12 +155,33 @@ function renderConfirm() {
         S.keepMismatch ? "✓ Keeping my choice" : "Keep my choice")));
   }
   $("#btn-analyze").disabled = !(S.market && S.tf) || (mm.length > 0 && !S.keepMismatch);
+  renderMtfStep();
+}
+
+/* Multi-Timeframe: optional second screenshot of the higher timeframe, through the same preview/crop screen */
+function renderMtfStep() {
+  const box = $("#mtf-step");
+  const need = S.meta.htf[S.tf];
+  box.hidden = !(typeof ME !== "undefined" && ME && ME.mtf_enabled);
+  if (box.hidden) return;
+  if (!need) { box.replaceChildren(el("b", {}, "Multi-Timeframe: "), "not applicable for daily charts."); S.htf = null; return; }
+  const h = S.htf, warn = [];
+  if (h && h.detected_market && S.market && h.detected_market !== S.market) warn.push(`it shows ${nameOf(h.detected_market)}`);
+  if (h && h.detected_timeframe && h.detected_timeframe !== need) warn.push(`it shows ${h.detected_timeframe}, not ${need}`);
+  box.replaceChildren(
+    el("b", {}, `Multi-Timeframe: add your ${need} screenshot`),
+    el("p", { class: "dim" }, `Same market, taken now (within 15 minutes of the first). The ${need} structure adds +10 if it agrees or −10 if it conflicts. Without it the check shows NOT VERIFIED.`),
+    h ? el("p", { class: warn.length ? "bad" : "ok" }, warn.length ? `Second screenshot added, but ${warn.join(" and ")}. It will show NOT VERIFIED.` : `✓ ${need} screenshot added.`) : null,
+    el("div", { class: "row" },
+      el("label", { class: "btn", for: "file", onclick: () => { S.pickFor = "htf"; } }, h ? "Replace second screenshot" : `Add ${need} screenshot`),
+      h ? el("button", { class: "btn ghost", onclick: () => { S.htf = null; renderConfirm(); } }, "Remove") : null));
 }
 $("#btn-back").onclick = () => show("s-preview");
 $("#btn-analyze").onclick = async () => {
   try {
     const r = await api("/api/scans", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ upload_id: S.upload.upload_id, market: S.market, timeframe: S.tf, confirm_mismatch: S.keepMismatch }) });
+      body: JSON.stringify({ upload_id: S.upload.upload_id, market: S.market, timeframe: S.tf, confirm_mismatch: S.keepMismatch,
+        htf_upload_id: S.htf && S.meta.htf[S.tf] ? S.htf.upload_id : null }) });
     follow(r.scan_id);
   } catch (e) {
     if (e.status === 402) { alert("Buy credits to scan."); location.hash = "#/pricing"; } else alert(e.message);
@@ -197,6 +227,7 @@ function renderResult(s) {
   }
   setToggles();
 
+  if (r.mtf) body.append(mtfSection(r, s));
   if (d === "LONG" || d === "SHORT") renderSignal(r, body);
   else if (d === "NO_TRADE") renderNoTrade(r, body);
   else if (d === "RETAKE" || d === "UNSUPPORTED") {
@@ -234,8 +265,64 @@ function renderSignal(r, body) {
     el("p", { class: "dim", style: "font-size:13px" }, `Stop from the ${r.sl_source}. Prices marked ≈ are estimated between printed labels (${r.reading.price_uncertainty}). Session timing: ${r.session}.`)));
   body.append(evidenceList(r.evidence, "Show Me Why — tap to highlight"));
   body.append(structureList(r));
-  body.append(el("div", { class: "card small" }, `Credits used: ${S.result.credits_used}${S.result.credits_used ? "" : S.result.billed ? " (not charged)" : " (Owner/Unlimited: included)"}.`,
-    el("div", { class: "row" }, el("button", { class: "btn", disabled: true, title: "Journal arrives in milestone C" }, "Log This Trade (milestone C)"))));
+  const cr = S.result;
+  body.append(el("div", { class: "card small" }, cr.batch_id ? "Included in Scan All batch (5 credits for all 18 markets)."
+    : `Credits used: ${cr.credits_used}${cr.credits_used ? "" : cr.billed ? " (not charged)" : " (Owner/Unlimited: included)"}.`,
+    el("div", { class: "row" }, el("button", { class: "btn", onclick: logTrade }, "Log This Trade"),
+      cr.batch_id ? el("a", { class: "btn ghost", href: `#/batch/${cr.batch_id}` }, "Back to batch") : null)));
+  body.append(calculator(cr));
+}
+
+async function logTrade() {
+  try { await api("/api/journal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scan_id: S.scanId }) }); location.hash = "#/journal"; }
+  catch (e) { alert(e.message); }
+}
+
+function calculator(s) {
+  const out = el("div", { "aria-live": "polite" });
+  const f = (label, name, ph) => el("label", { class: "field" }, el("span", {}, label), el("input", { name, inputmode: "decimal", placeholder: ph, autocomplete: "off" }));
+  const quote = { EURUSD: "USD", GBPUSD: "USD", AUDUSD: "USD", USDJPY: "JPY", GBPJPY: "JPY", USDCAD: "CAD" }[s.market];
+  const form = el("form", { class: "form", onsubmit: async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(form));
+    try {
+      const r = await api("/api/calc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scan_id: s.id, balance: v.balance, risk_pct: v.risk_pct, rate: v.rate }) });
+      out.replaceChildren(!r.available ? el("p", { class: "bad" }, r.message) : el("div", {},
+        el("p", {}, `Risk: R${r.risk_zar.toFixed(2)} · stop ≈${r.stop_pips} pips`),
+        r.needs_rate ? el("p", { class: "bad" }, r.message) : el("div", {},
+          el("p", { class: "mono" }, `Size ≈ ${r.lots.toFixed(2)} lot (${r.units.toLocaleString()} units, rounded down)`),
+          el("p", {}, `Estimated loss at stop ≈ R${r.est_loss_zar.toFixed(2)} · estimated gain at target ≈ R${r.est_gain_zar.toFixed(2)}`),
+          r.message ? el("p", { class: "bad" }, r.message) : null),
+        el("p", { class: "dim" }, r.note)));
+    } catch (er) { out.replaceChildren(el("p", { class: "bad" }, er.message)); }
+  } },
+    f("Account balance (ZAR)", "balance", "10000"), f("Risk per trade (%)", "risk_pct", "1"),
+    quote ? f(`${quote}→ZAR rate (from your broker)`, "rate", quote === "JPY" ? "0.12" : "18.50") : null,
+    el("button", { class: "btn wide" }, "Calculate"));
+  return el("details", { class: "card" }, el("summary", { class: "btn" }, "Position size calculator"),
+    quote ? form : el("p", {}, "Position size unavailable for this instrument."),
+    quote ? el("p", { class: "dim" }, "Spot FX only: 1 lot = 100,000 units, 0.01-lot steps. Enter the conversion rate your broker shows; this app does not fetch prices.") : el("p", { class: "dim" }, "Contract sizes for metals, crypto, indices and oil differ by broker, so no size is guessed."),
+    out);
+}
+
+function mtfSection(r, s) {
+  const m = r.mtf;
+  const cls = { CONFIRMED: "ok", CONFLICT: "bad", NEUTRAL: "dim", NOT_VERIFIED: "warn-t", NOT_APPLICABLE: "dim", INFO: "dim" }[m.status] || "dim";
+  const label = { CONFIRMED: "✓ HTF CONFIRMED", CONFLICT: "✗ HTF CONFLICT", NEUTRAL: "– HTF NEUTRAL", NOT_VERIFIED: "? NOT VERIFIED", NOT_APPLICABLE: "Not applicable", INFO: "Higher timeframe" }[m.status];
+  const card = el("div", { class: "card" }, el("h3", {}, "Multi-Timeframe Confirmation"),
+    el("div", { class: "mtf-row" },
+      el("div", {}, el("div", { class: "dim" }, `Primary ${m.primary_tf}`), el("b", {}, r.decision.replace("_", " "))),
+      el("div", {}, el("div", { class: "dim" }, `Higher ${m.htf_tf || "—"}`), el("b", {}, m.htf_bias || "—"))),
+    el("p", { class: cls }, el("b", {}, label), m.adjustment ? ` (${m.adjustment > 0 ? "+" : ""}${m.adjustment} confluence)` : ""),
+    el("p", {}, m.reason));
+  if (m.htf_image && m.upload_id) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${m.htf_image.w} ${m.htf_image.h}`); svg.setAttribute("preserveAspectRatio", "none"); svg.setAttribute("aria-hidden", "true");
+    const fs = Math.max(11, m.htf_image.w / 75), base = { "vector-effect": "non-scaling-stroke" };
+    for (const sh of (m.htf_break && m.htf_break.shapes) || []) svg.append(highlight(sh, fs, base));
+    card.append(el("div", { class: "stage" }, el("img", { src: `/api/uploads/${m.upload_id}/image`, alt: `Your ${m.htf_tf} screenshot with the last structure break marked` }), svg));
+  }
+  return card;
 }
 
 function renderNoTrade(r, body) {

@@ -466,7 +466,7 @@ MARKET_PATTERNS = [
     ("GBPJPY", r"GBP\s*/?\s*JPY"), ("AUDUSD", r"AUD\s*/?\s*USD"), ("USDCAD", r"USD\s*/?\s*CAD"),
     ("BTCUSD", r"BTC\s*/?\s*USDT?"), ("ETHUSD", r"ETH\s*/?\s*USDT?"), ("SOLUSD", r"SOL\s*/?\s*USDT?"),
     ("BNBUSD", r"BNB\s*/?\s*USDT?"), ("SPX", r"S&P\s*500|\bSPX\b|\bUS500\b"),
-    ("NDX", r"NASDAQ\s*-?\s*100|\bNDX\b|\bUS100\b|\bNAS100\b"), ("DJI", r"\bDOW\b|\bDJI\b|\bUS30\b"),
+    ("NDX", r"NASDAQ\s*-?\s*100|\bNDX\b|\bUS100\b|\bNAS100\b"), ("DJI", r"\bDOW\b|\bDJ[IL1|]\b|\bUS30\b"),  # OCR often reads DJI as "Djl"
     ("UKX", r"FTSE\s*100|\bUKX\b|\bUK100\b"), ("WTI", r"\bWTI\b|USOIL|CRUDE OIL WTI"),
     ("BRENT", r"BRENT|UKOIL"),
 ]

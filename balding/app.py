@@ -6,7 +6,6 @@ import io
 import json
 import os
 import secrets
-import threading
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -14,8 +13,9 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_file, send_from_directory
 from PIL import Image, ImageOps
 
-from . import auth, money, pipeline
-from .models import (CreditEntry, Notification, Order, Proof, ReferralReward, Scan, Upload, User, aware, db, now)
+from . import auth, jobs, money, pipeline
+from .models import (CreditEntry, Notification, Order, Proof, ReferralReward, Scan, Upload, User, aware, db, migrate,
+                     now)
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_BYTES = 10 * 1024 * 1024
@@ -81,13 +81,9 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
     app.register_blueprint(auth.bp)
     from .admin import bp as admin_bp
     app.register_blueprint(admin_bp)
-    jobs = threading.Semaphore(2)
 
     with app.app_context():
-        db.create_all()
-        for s in Scan.query.filter(Scan.status.in_(["queued", "running"])).all():
-            s.status, s.error = "failed", "The server restarted before this analysis finished."
-        db.session.commit()
+        migrate()
 
     def upload_path(uid):
         return data / "uploads" / f"{uid}.png"
@@ -119,6 +115,24 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
     def index():
         return send_from_directory(ROOT / "static", "index.html")
 
+    # public pages are the same single-page app; the script shows the page for the path
+    for path in ("/about", "/faq", "/journal", "/accuracy", "/scan-all"):
+        app.add_url_rule(path, f"page_{path[1:]}", index)
+
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        return send_from_directory(ROOT / "static", "manifest.webmanifest", mimetype="application/manifest+json")
+
+    @app.get("/sw.js")
+    def service_worker():  # served from the root so it can control the whole app
+        r = send_from_directory(ROOT / "static", "sw.js", mimetype="text/javascript", max_age=0)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return send_from_directory(ROOT / "static" / "icons", "favicon.ico")
+
     @app.get("/static/<path:name>")
     def static_files(name):
         return send_from_directory(ROOT / "static", name)
@@ -126,7 +140,7 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
     # ------------------------------------------------------------ catalogue
     @app.get("/api/markets")
     def markets():
-        return jsonify(markets=pipeline.MARKETS, timeframes=pipeline.TIMEFRAMES)
+        return jsonify(markets=pipeline.MARKETS, timeframes=pipeline.TIMEFRAMES, htf=pipeline.HTF)
 
     @app.get("/api/packages")
     def packages():
@@ -151,11 +165,15 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
         uid = uuid.uuid4().hex
         img.save(upload_path(uid), "PNG")
         info = pipeline.inspect(upload_path(uid))
-        db.session.add(Upload(id=uid, user_id=g.user.id, sha256=hashlib.sha256(img.tobytes()).hexdigest(),
-                              width=img.width, height=img.height, detected_market=info["detected_market"],
-                              detected_timeframe=info["detected_timeframe"]))
+        up = Upload(id=uid, user_id=g.user.id, sha256=hashlib.sha256(img.tobytes()).hexdigest(),
+                    width=img.width, height=img.height, detected_market=info["detected_market"],
+                    detected_timeframe=info["detected_timeframe"])
+        if request.form.get("check") == "1":  # Scan All: find unreadable images before anyone pays
+            up.read_checked, up.read_issue = True, pipeline.readability(upload_path(uid))
+            info["read_issue"] = up.read_issue
+        db.session.add(up)
         db.session.commit()
-        return jsonify(upload_id=uid, **info)
+        return jsonify(upload_id=uid, sha256=up.sha256, **info)
 
     @app.get("/api/uploads/<uid>/image")
     @auth.login_required
@@ -168,46 +186,7 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
         r.headers["Cache-Control"] = "no-store, private"
         return r
 
-    def run_job(app, scan_id):
-        with app.app_context():
-            s = db.session.get(Scan, scan_id)
-
-            def progress(stage):
-                s.stage = stage
-                db.session.commit()
-
-            with jobs:
-                s.status = "running"
-                progress("Reading price scale")
-                try:
-                    if os.environ.get("BALDING_SIMULATE_OUTAGE") == "1":
-                        raise RuntimeError("simulated outage")
-                    res = pipeline.run(upload_path(s.upload_id), s.market, s.timeframe, progress, s.confirmed_mismatch)
-                    s.result_json, s.decision, s.status = json.dumps(res), res["decision"], "done"
-                    u = db.session.get(User, s.user_id)
-                    # charge exactly 1, only for a saved LONG/SHORT, in the same commit as the result
-                    if res["decision"] in ("LONG", "SHORT") and s.billed and not u.scans_free():
-                        try:
-                            money.change_credits(u.id, -1, "scan", f"scan:{s.id}", note=f"{s.market} {s.timeframe}")
-                            s.credits_used = 1
-                        except money.Refused:
-                            s.credits_used = 0  # balance was changed by the owner while the scan ran
-                except Exception as e:  # never disguise a failure as NO TRADE
-                    db.session.rollback()
-                    s = db.session.get(Scan, scan_id)
-                    app.logger.error("scan %s failed: %s", scan_id, type(e).__name__)
-                    s.status, s.error, s.result_json = "failed", "The analysis did not finish.", None
-                s.finished_at, s.stage = now(), None
-                db.session.commit()
-
-    def start(scan_id: str):
-        """Call only after commit. Takes the id, not the object: touching an expired object would
-        reopen a write transaction and block the job's own connection."""
-        db.session.close()
-        if app.config["INLINE"]:
-            run_job(app, scan_id)
-        else:
-            threading.Thread(target=run_job, args=(app, scan_id), daemon=True).start()
+    start = jobs.start_scan
 
     def held_credits(user_id):
         return Scan.query.filter(Scan.user_id == user_id, Scan.billed.is_(True),
@@ -226,8 +205,14 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
         billed = not g.user.scans_free()
         if billed and g.user.credits - held_credits(g.user.id) < 1:
             return jsonify(error="Buy credits to scan.", need_credits=True), 402
+        htf = None
+        if g.user.mtf_enabled and body.get("htf_upload_id"):
+            htf = db.session.get(Upload, str(body["htf_upload_id"]))
+            if not htf or htf.user_id != g.user.id:
+                return jsonify(error="Higher-timeframe upload not found."), 404
         s = Scan(id=uuid.uuid4().hex, user_id=g.user.id, upload_id=up.id, market=market, timeframe=tf,
-                 confirmed_mismatch=bool(body.get("confirm_mismatch")), billed=billed)
+                 confirmed_mismatch=bool(body.get("confirm_mismatch")), billed=billed, mtf=g.user.mtf_enabled,
+                 htf_upload_id=htf.id if htf else None)
         db.session.add(s)
         sid = s.id
         db.session.commit()
@@ -253,7 +238,8 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
     def scan_json(s):
         out = {"id": s.id, "status": s.status, "stage": s.stage, "market": s.market, "timeframe": s.timeframe,
                "upload_id": s.upload_id, "uploaded_at": aware(s.created_at).isoformat(), "error": s.error,
-               "credits_used": s.credits_used, "billed": s.billed}
+               "credits_used": s.credits_used, "billed": s.billed, "batch_id": s.batch_id,
+               "mtf": bool(s.mtf)}
         if s.result_json:
             out["result"] = json.loads(s.result_json)
         return out
@@ -384,6 +370,20 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
                        rewards=[{"username": db.session.get(User, r.referred_user_id).username, "credits": r.credits,
                                  "at": aware(r.created_at).isoformat()} for r in rewards])
 
+    @app.post("/api/settings")
+    @auth.login_required
+    def settings():
+        b = request.get_json(silent=True) or {}
+        if "mtf_enabled" in b:
+            g.user.mtf_enabled = bool(b["mtf_enabled"])
+        db.session.commit()
+        return jsonify(user=auth.public_user(g.user))
+
+    from . import batch, journal, site
+    app.register_blueprint(batch.bp)
+    app.register_blueprint(journal.bp)
+    app.register_blueprint(site.bp)
+    jobs.recover(app)
     return app
 
 

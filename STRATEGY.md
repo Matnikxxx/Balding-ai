@@ -41,3 +41,9 @@ SHORT mirrored. Only breaks after the latest opposing break are considered; newe
 
 ### Confluence (shown as "N/100 confluence", never a win probability)
 BOS +25 · CHoCH in sequence +10 · OB +20 · FVG +15 · sweep +15 · premium/discount +10 · displacement +10 · London/NY +15 or Asia +8 (verified time only) · RR>3 +5. Each once, capped at 100. MTF ±10 arrives in milestone C.
+
+## Multi-Timeframe Confirmation (optional, per account)
+- Higher timeframe: 5M→15M, 15M→1H, 30M→1H, 1H→4H, 4H→1D. 1D: not applicable.
+- The second screenshot must show the same market and the required timeframe, be uploaded within 15 minutes of the first, and its last price must match the primary last price within (primary last candle range + 3 × primary reading error + 2 × HTF reading error). Otherwise: NOT VERIFIED, no score change.
+- HTF bias = direction of the last BOS/CHoCH that closed on a completed HTF candle (the forming candle is never used). No break: NEUTRAL.
+- Same direction as the LONG/SHORT: CONFIRMED +10. Opposite: CONFLICT −10. NO TRADE: shown for information, no change. Applied once after the base score is capped; final score clamped to 0–100.

@@ -1,4 +1,4 @@
-# Balding AI — chart screenshot scanner (milestones A–B)
+# Balding AI — chart screenshot scanner (milestones A–C)
 
 ## Run it (computer or server)
 ```
@@ -30,6 +30,10 @@ Make demo charts: `python -c "from balding import synth; synth.render(synth.scen
 - `balding/pipeline.py` evidence → image coordinates · `balding/app.py` API + jobs · `static/` phone UI
 - `balding/models.py` database records · `balding/money.py` catalogue, ledger, orders, Unlimited, referrals
 - `balding/auth.py` accounts, sessions, CSRF · `balding/admin.py` owner API · `balding/manage.py` owner setup
+- `balding/jobs.py` background scans + Scan All batches (resume, refund) · `balding/batch.py` Scan All API
+- `balding/journal.py` private trade journal + CSV · `balding/site.py` calculator, public site settings
+- `static/pages.js` dashboard, Scan All, journal, accuracy, landing/about/FAQ · `static/sw.js` service worker (public shell only)
+- `tools/make_icons.py` regenerates the app icons
 - `balding/synth.py` fictional test charts (never used by the scanner)
 
 ## Not production-ready yet

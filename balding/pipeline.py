@@ -13,6 +13,9 @@ MARKETS = {
 }
 MARKET_NAMES = {k: v for group in MARKETS.values() for k, v in group}
 TIMEFRAMES = ["5M", "15M", "30M", "1H", "4H", "1D"]
+HTF = {"5M": "15M", "15M": "1H", "30M": "1H", "1H": "4H", "4H": "1D"}
+MTF_ADJ = 10
+MTF_MAX_GAP_MIN = 15  # both screenshots must be uploaded within this many minutes
 
 
 def inspect(path) -> dict:
@@ -22,7 +25,17 @@ def inspect(path) -> dict:
             "width": int(arr.shape[1]), "height": int(arr.shape[0])}
 
 
-def run(path, market: str, timeframe: str, progress=lambda s: None, confirmed_mismatch=False) -> dict:
+def readability(path) -> str | None:
+    """None if the reader can read the chart, else the fix to show."""
+    try:
+        reader.read_chart(path)
+        return None
+    except reader.ReadIssue as e:
+        return e.fix
+
+
+def run(path, market: str, timeframe: str, progress=lambda s: None, confirmed_mismatch=False, htf=None) -> dict:
+    """htf: None when Multi-Timeframe Confirmation is off, else {"path": str|None, "same_session": bool}."""
     if market not in MARKET_NAMES or timeframe not in TIMEFRAMES:
         raise ValueError("unsupported market or timeframe")
     try:
@@ -146,4 +159,73 @@ def run(path, market: str, timeframe: str, progress=lambda s: None, confirmed_mi
                    rr_note=({"rr": res["rr_note"]["rr"], "target": "≈" + fmt(res["rr_note"]["target"])}
                             if res.get("rr_note") else None),
                    evidence=ev[:6])
+    if htf is not None:
+        progress("Checking higher timeframe")
+        out["mtf"] = _mtf(out, rd, market, timeframe, htf)
+        adj = out["mtf"]["adjustment"]
+        if "score" in out:
+            out["score_before_mtf"] = out["score"]
+        if adj and "score" in out:  # applied once, after the base score was capped at 100
+            out["score"] = max(0, min(100, out["score"] + adj))
+            out["score_items"] = out["score_items"] + [("Higher timeframe " + ("agrees" if adj > 0 else "conflicts"), adj)]
     return out
+
+
+def _mtf(out, rd, market, tf, htf) -> dict:
+    """Compare the primary result with the higher timeframe's STRUCTURAL bias (last BOS/CHoCH)."""
+    need = HTF.get(tf)
+    base = {"primary_tf": tf, "htf_tf": need, "adjustment": 0, "htf_bias": None, "upload_id": htf.get("upload_id")}
+
+    def nv(reason):
+        return {**base, "status": "NOT_VERIFIED", "reason": reason}
+
+    if not need:
+        return {**base, "status": "NOT_APPLICABLE", "reason": "Not applicable for daily charts."}
+    if not htf.get("path"):
+        return nv(f"No {need} screenshot was provided.")
+    try:
+        h = reader.read_chart(htf["path"])
+    except reader.ReadIssue as e:
+        return nv(f"The {need} screenshot could not be read: {e.fix}")
+    if h.detected_market and h.detected_market != market:
+        return nv(f"The second screenshot shows {MARKET_NAMES[h.detected_market]}, not {MARKET_NAMES[market]}.")
+    if h.detected_timeframe and h.detected_timeframe != need:
+        return nv(f"The second screenshot shows {h.detected_timeframe}; a {need} chart is needed.")
+    if not htf.get("same_session"):
+        return nv(f"The screenshots were uploaded more than {MTF_MAX_GAP_MIN} minutes apart, so their timing is unknown.")
+    # Same-moment check: both charts' last (forming) prices must agree. Then every COMPLETED higher-timeframe
+    # candle closed before the primary chart's right edge, so no future price action is used.
+    p_last, h_last = rd.candles[-1], h.candles[-1]
+    tol = (p_last["h"] - p_last["l"]) + 3 * rd.price_err + 2 * h.price_err
+    hd = h.display_decimals
+
+    def hf(p):
+        return f"{p:,.{hd}f}" if abs(p) >= 1000 else f"{p:.{hd}f}"
+
+    if abs(h_last["c"] - p_last["c"]) > tol:
+        return nv(f"The {need} chart's last price ≈{hf(h_last['c'])} does not match the {tf} chart's "
+                  f"≈{hf(p_last['c'])}, so they were not taken at the same moment.")
+    ctx = strategy.Ctx(h.candles, need, h.price_err, hf)
+    events, *_ = strategy.structure(ctx)
+    base["htf_image"] = {"w": h.width, "h": h.height}
+    if not events:
+        return {**base, "status": "NEUTRAL", "htf_bias": "Neutral",
+                "reason": f"The {need} chart is readable but has no completed structure break: no clear bias."}
+    e = events[-1]
+    bias = "Bullish" if e["dir"] == "bull" else "Bearish"
+    c, sw = h.candles[e["i"]], h.candles[e["swing"]["i"]]
+    cal = h.calibration
+    base.update(htf_bias=bias, htf_break={"type": e["type"], "candle": e["i"] + 1, "swing_price": hf(e["swing"]["price"]),
+                "shapes": [{"t": "swing", "cx": sw["x"], "cy": cal.y(e["swing"]["price"]), "i": e["swing"]["i"],
+                            "price": hf(e["swing"]["price"])},
+                           {"t": "candle", "x0": c["x0"] - 3, "x1": c["x1"] + 3, "y0": c["y"]["h"] - 4,
+                            "y1": c["y"]["l"] + 4, "i": e["i"]}]})
+    detail = (f"Last {need} structure break: {e['type']} at candle #{e['i'] + 1}, "
+              f"{'above' if e['dir'] == 'bull' else 'below'} ≈{hf(e['swing']['price'])}.")
+    primary = {"LONG": "bull", "SHORT": "bear"}.get(out["decision"])
+    if primary is None:
+        return {**base, "status": "INFO", "reason": f"{detail} No score change for a NO TRADE result."}
+    if primary == e["dir"]:
+        return {**base, "status": "CONFIRMED", "adjustment": MTF_ADJ, "reason": f"{bias} {need} bias agrees. {detail}"}
+    return {**base, "status": "CONFLICT", "adjustment": -MTF_ADJ,
+            "reason": f"{bias} {need} bias opposes this {out['decision']}. {detail}"}

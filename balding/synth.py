@@ -169,3 +169,24 @@ def scenario_wick_only(seed=5):
         spec += [(6, +0.0040 - 0.0002 * k, "norm"), (6, -0.0040 + 0.0002 * k, "norm")]
     spec += [(5, +0.0030, "norm"), ("candle", 1.0858, 1.0874, 1.0852, 1.0856), ("candle", 1.0856, 1.0858, 1.0850, 1.0852)]
     return legs(1.0850, spec, seed)
+
+
+def aggregate(ohlc: list[dict], k: int) -> list[dict]:
+    """Group k candles into one, aligned to the END so the last group holds the forming candle."""
+    out, start = [], len(ohlc) % k
+    groups = ([ohlc[:start]] if start else []) + [ohlc[i:i + k] for i in range(start, len(ohlc), k)]
+    for g in groups:
+        out.append(dict(o=g[0]["o"], c=g[-1]["c"], h=max(b["h"] for b in g), l=min(b["l"] for b in g)))
+    return out
+
+
+def htf_of(primary: list[dict], trend="up", k=4, seed=7) -> list[dict]:
+    """Higher-timeframe view of the SAME fictional price path: long history (trend) + primary, aggregated by k."""
+    hist = legs(0.0, [(40, +0.0200, "norm"), (40, -0.0100, "norm"), (40, +0.0100, "norm"), (40, -0.0006, "norm")], seed)
+    if trend == "down":
+        hist = mirror(hist, 0.0)
+    elif trend == "flat":
+        hist = legs(0.0, [(20, +0.0015, "norm"), (20, -0.0015, "norm")] * 4, seed)
+    shift = primary[0]["o"] - hist[-1]["c"]
+    hist = [{key: v + shift for key, v in b.items()} for b in hist]
+    return aggregate(hist + primary, k)

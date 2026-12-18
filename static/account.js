@@ -57,13 +57,20 @@ const err = (e) => el("p", { class: "bad", role: "alert" }, e.message || String(
 
 /* ---------------- router ---------------- */
 async function route() {
-  const h = location.hash || "#/";
+  const path = location.pathname.replace(/^\//, "");  // /about, /faq, /journal… are the same app
+  const h = location.hash || (path ? `#/${path}` : "#/");
   if (h.startsWith("#reset=")) return authPage("reset", h.slice(7));
-  const [, name, arg] = h.match(/^#\/?([a-z]*)\/?(.*)$/) || [];
+  const [, name, arg] = h.match(/^#\/?([a-z-]*)\/?(.*)$/) || [];
   setNav(name || "home");
   try {
     switch (name || "") {
-      case "": if (!ME) return show("s-landing"); show("s-upload"); return resumeLast();
+      case "": if (!ME) { show("s-landing"); return landing(); } dashboard(); show("s-upload"); return resumeLast();
+      case "about": return aboutPage();
+      case "faq": return faqPage();
+      case "journal": return needLogin() || journalPage();
+      case "accuracy": return accuracyPage();
+      case "scan-all": return needLogin() || scanAll();
+      case "batch": return needLogin() || batchPage(arg);
       case "login": case "register": case "forgot": return authPage(name);
       case "pricing": return pricing();
       case "checkout": return needLogin() || checkout(+arg);
@@ -233,12 +240,13 @@ async function profile() {
     el("div", { class: "card" }, el("h3", {}, "Unlimited"),
       u.unlimited_active ? el("p", {}, `Active until ${fmtDate(u.unlimited_until)}. Renewing early adds 30 days to this date.`) : el("p", {}, u.unlimited_until ? `Expired ${fmtDate(u.unlimited_until)}.` : "Not active."),
       el("button", { class: "btn", onclick: () => buy("UNLIMITED") }, u.unlimited_active ? "Renew (R800 / 30 days)" : "Get Unlimited (R800 / 30 days)")),
-    el("div", { class: "row" }, el("a", { class: "btn", href: "#/orders" }, "My orders"), el("a", { class: "btn", href: "#/referrals" }, "Referrals"), el("a", { class: "btn", href: "#/notifications" }, "Notifications")),
+    el("div", { class: "row" }, el("a", { class: "btn", href: "#/orders" }, "My orders"), el("a", { class: "btn", href: "#/pricing" }, "Pricing"), el("a", { class: "btn", href: "#/history" }, "History"),
+      el("a", { class: "btn", href: "#/referrals" }, "Referrals"), el("a", { class: "btn", href: "#/notifications" }, "Notifications")),
     el("div", { class: "card" }, el("h3", {}, "Credit history"), w.ledger.length ? el("table", { class: "lv" },
       ...w.ledger.map((e) => el("tr", {}, el("td", {}, `${e.kind}${e.note ? " · " + e.note : ""}`, el("div", { class: "dim" }, fmtDate(e.at))),
         el("td", {}, (e.delta > 0 ? "+" : "") + e.delta + " → " + e.balance)))) : el("p", { class: "dim" }, "No credit changes yet.")),
     pw,
-    el("button", { class: "btn wide ghost", onclick: async () => { await post("/api/auth/logout"); localStorage.removeItem("lastScan"); ME = null; renderTop(); location.hash = "#/"; } }, "Log out"));
+    el("button", { class: "btn wide ghost", onclick: async () => { await post("/api/auth/logout"); localStorage.removeItem("lastScan"); localStorage.removeItem("lastBatch"); sessionStorage.clear(); ME = null; renderTop(); location.hash = "#/"; } }, "Log out"));
 }
 
 async function historyPage() {
@@ -259,7 +267,7 @@ async function openScan(id) {
 async function admin() {
   if (!ME.is_owner) { page("Not allowed", el("p", {}, "This page is for the owner.")); return; }
   const [st, ord] = await Promise.all([api("/api/admin/stats"), api("/api/admin/orders")]);
-  const usersBox = el("div"), scansBox = el("div"), adjBox = el("div"), refBox = el("div");
+  const usersBox = el("div"), scansBox = el("div"), adjBox = el("div"), refBox = el("div"), siteBox = el("div");
   page("Owner dashboard",
     el("div", { class: "stats" }, stat("Users", st.users), stat("Valid scans", st.valid_scans), stat("Approved revenue", st.approved_revenue), stat("Pending payments", st.pending_payments)),
     el("h3", {}, "Pending payments"), ...(ord.pending.length ? ord.pending.map(orderCard) : [el("p", { class: "dim" }, "None pending.")]),
@@ -267,7 +275,8 @@ async function admin() {
     el("h3", {}, "Users"), userSearch(usersBox), usersBox,
     el("details", { ontoggle: (e) => e.target.open && loadScans(scansBox) }, el("summary", { class: "btn" }, "Scans"), scansBox),
     el("details", { ontoggle: (e) => e.target.open && loadAdj(adjBox) }, el("summary", { class: "btn" }, "Adjustment history"), adjBox),
-    el("details", { ontoggle: (e) => e.target.open && loadRefs(refBox) }, el("summary", { class: "btn" }, "Referrals"), refBox));
+    el("details", { ontoggle: (e) => e.target.open && loadRefs(refBox) }, el("summary", { class: "btn" }, "Referrals"), refBox),
+    el("details", { ontoggle: (e) => e.target.open && loadSite(siteBox) }, el("summary", { class: "btn" }, "Public site: tagline, counters, testimonials"), siteBox));
 }
 function orderCard(o) {
   const c = el("div", { class: "card" },

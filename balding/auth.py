@@ -21,8 +21,7 @@ USER_RE = re.compile(r"^[A-Za-z0-9_]{3,32}$")
 DUMMY_HASH = generate_password_hash("timing-equaliser")
 
 # shortcut: in-memory rate limits reset on restart and are per process; use Redis or the proxy when scaled out
-_hits: dict = defaultdict(deque)
-LIMITS = {"login": (10, 300), "register": (5, 3600), "forgot": (5, 3600), "upload": (30, 600), "reauth": (10, 300),
+LIMITS = {"login": (10, 300), "register": (5, 3600), "forgot": (5, 3600), "upload": (80, 600), "reauth": (10, 300),
           "order": (20, 3600), "proof": (10, 3600)}
 
 
@@ -34,8 +33,8 @@ def deny(msg: str, code: int, **extra):
 
 def rate_limit(bucket: str):
     n, window = LIMITS[bucket]
-    key = (id(current_app._get_current_object()), request.remote_addr, bucket, session.get("uid"))
-    q, t = _hits[key], time.monotonic()
+    hits = current_app.extensions.setdefault("rate_hits", defaultdict(deque))  # per app: id() can be reused
+    q, t = hits[(request.remote_addr, bucket, session.get("uid"))], time.monotonic()
     while q and q[0] < t - window:
         q.popleft()
     if len(q) >= n:
@@ -111,6 +110,7 @@ def public_user(u: User) -> dict:
     return {"id": u.id, "username": u.username, "email": u.email, "credits": u.credits, "is_owner": u.is_owner,
             "unlimited_until": aware(u.unlimited_until).isoformat() if u.unlimited_until else None,
             "unlimited_active": u.unlimited_active(), "scans_free": u.scans_free(), "ref_code": u.ref_code,
+            "mtf_enabled": u.mtf_enabled,
             "joined": aware(u.created_at).isoformat()}
 
 

@@ -129,3 +129,21 @@ input[type=search]{flex:1;min-width:0}
 .unread{border-color:var(--blue)}
 details{margin:10px 0}summary{list-style:none}summary::-webkit-details-marker{display:none}
 @media (min-width:700px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* milestone C */
+.switch{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
+.switch input{width:24px;height:24px;flex:none;accent-color:var(--blue);margin-top:2px}
+.mtf-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+.mtf-row>div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px}
+.warn-t{color:var(--gold)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.field select,.field textarea,.form textarea,#s-page textarea,#s-page select{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;padding:10px 12px;width:100%}
+.sa-item{align-items:center}
+.sa-item .btn{flex:none}
+.steps{padding-left:22px;line-height:1.6}
+.ex-img{width:100%;height:auto;border-radius:10px;display:block}
+figure.card{margin:0 0 12px}
+blockquote.card{margin:0 0 10px}
+details.card>summary{cursor:pointer;list-style:none}
+details.card>summary::-webkit-details-marker{display:none}
+.foot{margin:28px 0 12px;text-align:center}
+.foot a{color:var(--blue)}

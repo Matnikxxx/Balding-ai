@@ -51,6 +51,7 @@ class User(db.Model):
     ref_code = db.Column(db.String(16), unique=True, nullable=False)
     referred_by_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     session_version = db.Column(db.Integer, default=0, nullable=False)  # bump to log out everywhere
+    mtf_enabled = db.Column(db.Boolean, default=False, nullable=False, server_default="0")
 
     def unlimited_active(self, at=None):
         return bool(self.unlimited_until and aware(self.unlimited_until) > (at or now()))
@@ -154,6 +155,8 @@ class Upload(db.Model):
     height = db.Column(db.Integer, nullable=False)
     detected_market = db.Column(db.String(16))
     detected_timeframe = db.Column(db.String(8))
+    read_issue = db.Column(db.String(200))  # Scan All pre-check: None = readable or not checked
+    read_checked = db.Column(db.Boolean, default=False, nullable=False, server_default="0")
 
 
 class Scan(db.Model):
@@ -173,6 +176,9 @@ class Scan(db.Model):
     billed = db.Column(db.Boolean, default=False, nullable=False)  # False: owner/unlimited, no charge needed
     credits_used = db.Column(db.Integer, default=0, nullable=False)
     archived = db.Column(db.Boolean, default=False, nullable=False)
+    mtf = db.Column(db.Boolean, default=False, nullable=False, server_default="0")  # setting recorded per scan
+    htf_upload_id = db.Column(db.String(32), db.ForeignKey("upload.id"))
+    batch_id = db.Column(db.String(32), db.ForeignKey("batch.id"), index=True)
 
 
 class ScanNote(db.Model):
@@ -188,3 +194,76 @@ class Proof(db.Model):
     id = db.Column(db.String(32), primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     created_at = db.Column(db.DateTime, default=now, nullable=False)
+
+
+
+class Batch(db.Model):
+    """Scan All: one flat charge, items are Scan rows with batch_id."""
+    id = db.Column(db.String(32), primary_key=True)
+    op_id = db.Column(db.String(40), unique=True, nullable=False)  # a double tap cannot create/charge twice
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    timeframe = db.Column(db.String(8), nullable=False)
+    status = db.Column(db.String(16), default="running", nullable=False)  # running|done|failed
+    total = db.Column(db.Integer, nullable=False)
+    credits_charged = db.Column(db.Integer, default=0, nullable=False)
+    refunded = db.Column(db.Boolean, default=False, nullable=False)
+    mtf = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, default=now, nullable=False)
+    finished_at = db.Column(db.DateTime)
+    error = db.Column(db.String(200))
+
+
+class JournalEntry(db.Model):
+    """Private journal. Signal levels are a read-only copy; fills are the customer's own records."""
+    __table_args__ = (UniqueConstraint("user_id", "scan_id", name="one_entry_per_signal"),)
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    scan_id = db.Column(db.String(32), db.ForeignKey("scan.id"), nullable=False)
+    created_at = db.Column(db.DateTime, default=now, nullable=False)
+    updated_at = db.Column(db.DateTime, default=now, nullable=False)
+    signal_at = db.Column(db.DateTime, nullable=False)
+    market = db.Column(db.String(16), nullable=False)
+    timeframe = db.Column(db.String(8), nullable=False)
+    direction = db.Column(db.String(8), nullable=False)
+    sig_entry = db.Column(db.String(32), nullable=False)
+    sig_sl = db.Column(db.String(32), nullable=False)
+    sig_tp = db.Column(db.String(32), nullable=False)
+    decision = db.Column(db.String(8))          # taken|skipped
+    state = db.Column(db.String(8))             # open|closed
+    fill_entry = db.Column(db.String(32))       # decimal strings: exact as typed
+    fill_exit = db.Column(db.String(32))
+    quantity = db.Column(db.String(32))
+    fees_cents = db.Column(db.Integer)
+    pnl_cents = db.Column(db.Integer)           # net P&L in rand cents as reported by the broker
+    exit_reason = db.Column(db.String(8))       # TP|SL|manual
+    notes = db.Column(db.String(500))
+    emotion = db.Column(db.String(16))
+
+
+class SiteSetting(db.Model):
+    key = db.Column(db.String(40), primary_key=True)
+    value = db.Column(db.String(300))
+
+
+class Testimonial(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    text = db.Column(db.String(600), nullable=False)
+    author = db.Column(db.String(60), nullable=False)
+    published = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, default=now, nullable=False)
+
+
+def migrate():
+    """Additive migrations: create new tables, add new columns to existing ones. Never drops or rewrites data."""
+    db.create_all()
+    with db.engine.begin() as conn:  # one connection: the inspector and the DDL share its write lock
+        insp = db.inspect(conn)
+        for table in db.metadata.sorted_tables:
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                ddl = f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {col.type.compile(conn.dialect)}'
+                if col.server_default is not None:
+                    ddl += f" NOT NULL DEFAULT {col.server_default.arg}"
+                conn.exec_driver_sql(ddl)
