@@ -3,7 +3,8 @@ const $ = (s) => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    if (k === "class") n.className = v; else if (k === "style") n.style.cssText = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
     else if (v !== false && v != null) n.setAttribute(k, v);
   }
   for (const k of kids.flat()) if (k != null) n.append(k.nodeType ? k : document.createTextNode(String(k)));
@@ -17,11 +18,26 @@ function show(id) {
   window.scrollTo({ top: 0 });
 }
 
-async function api(path, opts = {}) {
-  const r = await fetch(path, { credentials: "same-origin", cache: "no-store", ...opts });
+let CSRF = null;
+async function api(path, opts = {}, retried = false) {
+  const headers = { ...(opts.headers || {}) };
+  if (opts.method && opts.method !== "GET") headers["X-CSRF-Token"] = CSRF || "";
+  const r = await fetch(path, { credentials: "same-origin", cache: "no-store", ...opts, headers });
   let body = null;
   try { body = await r.json(); } catch { /* non-json */ }
-  if (!r.ok) throw Object.assign(new Error((body && body.error) || `Request failed (${r.status})`), { status: r.status });
+  if (body && body.csrf) CSRF = body.csrf;
+  if (r.status === 401 && body && body.reauth && !retried) {  // owner action needs a fresh password
+    const pw = prompt("Confirm your password to continue:");
+    if (pw) {
+      await api("/api/auth/reauth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw }) });
+      return api(path, opts, true);
+    }
+  }
+  if (r.status === 403 && body && /session expired/i.test(body.error || "") && !retried) {
+    await api("/api/me");
+    return api(path, opts, true);
+  }
+  if (!r.ok) throw Object.assign(new Error((body && body.error) || `Request failed (${r.status})`), { status: r.status, body });
   return body;
 }
 
@@ -137,7 +153,9 @@ $("#btn-analyze").onclick = async () => {
     const r = await api("/api/scans", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ upload_id: S.upload.upload_id, market: S.market, timeframe: S.tf, confirm_mismatch: S.keepMismatch }) });
     follow(r.scan_id);
-  } catch (e) { alert(e.message); }
+  } catch (e) {
+    if (e.status === 402) { alert("Buy credits to scan."); location.hash = "#/pricing"; } else alert(e.message);
+  }
 };
 
 /* ---------------- progress (real server stages) ---------------- */
@@ -194,6 +212,7 @@ function renderResult(s) {
   }
   show("s-result");
   draw();
+  if (window.refreshMe) window.refreshMe();
 }
 
 async function retry() {
@@ -215,7 +234,7 @@ function renderSignal(r, body) {
     el("p", { class: "dim", style: "font-size:13px" }, `Stop from the ${r.sl_source}. Prices marked ≈ are estimated between printed labels (${r.reading.price_uncertainty}). Session timing: ${r.session}.`)));
   body.append(evidenceList(r.evidence, "Show Me Why — tap to highlight"));
   body.append(structureList(r));
-  body.append(el("div", { class: "card small" }, `Credits used: 0 (preview build — the credit wallet arrives in milestone B).`,
+  body.append(el("div", { class: "card small" }, `Credits used: ${S.result.credits_used}${S.result.credits_used ? "" : S.result.billed ? " (not charged)" : " (Owner/Unlimited: included)"}.`,
     el("div", { class: "row" }, el("button", { class: "btn", disabled: true, title: "Journal arrives in milestone C" }, "Log This Trade (milestone C)"))));
 }
 
@@ -263,10 +282,10 @@ function renderPricesTable(r) {
     tb.append(el("tr", {}, el("td", { class: "mono" }, l.text || "—"), el("td", {}, why)));
   }
   const c = rd.calibration || {};
-  p.replaceChildren(el("b", {}, "Prices read from the right-hand axis"),
+  p.replaceChildren(el("div", {}, el("b", {}, "Prices read from the right-hand axis"),
     el("p", { class: "dim" }, rd.calibration ? `${c.labels_used} printed labels map pixels to prices (fit error ${c.rms_px} px). One pixel ≈ ${c.price_per_px.toPrecision(2)}. Estimated prices carry ${rd.price_uncertainty}. ${rd.candles_read} candles read; the last one is treated as still forming.` : ""),
     tb, rd.direction_method ? el("p", { class: "dim" }, "Candle direction: " + rd.direction_method) : null,
-    ...(rd.warnings || []).map((w) => el("p", { class: "dim" }, w)));
+    ...(rd.warnings || []).map((w) => el("p", { class: "dim" }, w))));
 }
 
 /* ---------------- viewer toggles ---------------- */
@@ -294,7 +313,7 @@ $("#fs-close").onclick = () => {
   document.querySelector(".viewer-tools").after(sb);
   $("#fs").hidden = true;
 };
-$("#btn-again").onclick = () => { localStorage.removeItem("lastScan"); show("s-upload"); };
+$("#btn-again").onclick = () => { localStorage.removeItem("lastScan"); location.hash = "#/"; show("s-upload"); };
 
 /* ---------------- SVG overlay (image pixel coordinates) ---------------- */
 const NS = "http://www.w3.org/2000/svg";
@@ -364,8 +383,8 @@ function highlight(sh, fs, base) {
   return g;
 }
 
-/* ---------------- resume after refresh ---------------- */
-(async () => {
+/* ---------------- resume after refresh (called by account.js once logged in) ---------------- */
+async function resumeLast() {
   const id = localStorage.getItem("lastScan");
   if (!id) return;
   try {
@@ -375,4 +394,4 @@ function highlight(sh, fs, base) {
     c.hidden = false;
     c.replaceChildren("Your last result is saved. ", el("button", { class: "btn", onclick: () => { S.scanId = id; renderResult(s); } }, "Open last result"));
   } catch { localStorage.removeItem("lastScan"); }
-})();
+}

@@ -1,4 +1,4 @@
-# BUILD STATUS — updated 2026-12-18
+# BUILD STATUS — updated 2026-12-18 (milestone B)
 
 Legend: **WORKING+TESTED** · WORKING (untested) · UNFINISHED · BLOCKED
 
@@ -22,10 +22,34 @@ Legend: **WORKING+TESTED** · WORKING (untested) · UNFINISHED · BLOCKED
 | Log This Trade | UNFINISHED (milestone C) | button disabled |
 | Real screenshots from TradingView/MT4/MT5 phones | NOT TESTED | only synthetic charts so far — see risks |
 
-## Milestones B–D
-All UNFINISHED: accounts/owner/credits/orders/referrals/admin (B); MTF, Scan All, journal, calculator, PWA, public pages (C); outcome tracking, /accuracy, backtests, handoff (D).
-Backtests + outcome tracking are BLOCKED on a licensed historical data source (none approved).
-Scan ownership: until B, results are protected only by unguessable 128-bit IDs (no login).
+## Milestone B — accounts, owner, wallet, payments, referrals
+| Feature | Status | Evidence |
+|---|---|---|
+| Register (unique email + username, scrypt hash), login, logout, profile, change password | WORKING+TESTED | `test_logout_and_password_reset`, browser `payment_flow.js` |
+| New customers start at exactly 0 credits; 0 credits ⇒ "Buy credits to scan" (402) | WORKING+TESTED | `test_7_credit_walk` |
+| Account recovery: reset token (30 min, one use, logs out other sessions) | WORKING+TESTED | email delivery BLOCKED (no email provider); owner sends a "Recovery link" by hand instead |
+| Owner only via server CLI `python -m balding.manage create-owner` — never by email or first signup | WORKING+TESTED | `test_owner_is_not_made_by_email_or_first_signup` |
+| Server-side owner checks on every admin route; fresh password (10 min) for money/access changes | WORKING+TESTED | `test_8_...`, `test_sensitive_owner_actions_need_fresh_password` |
+| CSRF on every POST, secure session cookie (HttpOnly, SameSite=Lax, Secure via env), CSP, rate limits | WORKING+TESTED (CSRF) / WORKING (rate limits, in-memory) | `test_csrf_required` |
+| Credit ledger with unique operation IDs; atomic conditional updates; no negative balance | WORKING+TESTED | `test_10_concurrent_charges_cannot_go_negative` (12 threads, 3 credits) |
+| Charge 1 only when a LONG/SHORT is saved (same commit); NO TRADE/retake/failure/reopen/retry free; credit hold while running | WORKING+TESTED | `test_7_credit_walk`, `test_failed_scan_costs_nothing` |
+| Owner + active Unlimited scan free; Unlimited never admin | WORKING+TESTED | `test_8_...` |
+| One server-side catalogue (versioned), derived per-credit/savings, honest labels | WORKING+TESTED | `test_catalogue_matches_spec` |
+| Orders: server price/credits only, unique reference, immutable snapshot, "I have paid" + synthetic proof → PENDING | WORKING+TESTED | `test_client_price_is_ignored` |
+| Approve/Reject once (conditional status flip); one bank transaction ref ⇒ one order | WORKING+TESTED | `test_10_one_transfer_cannot_approve_two_orders`, `test_10_concurrent_approvals_grant_once` |
+| Private proofs (payer + owner only, no-store, size-limited, metadata stripped) | WORKING+TESTED | `test_8_...`, `test_11_...` |
+| Unlimited: early renewal keeps days; credits untouched and usable after expiry; Renew button | WORKING+TESTED | `test_10_unlimited_early_renewal_and_expiry` |
+| Referrals: link, Copy, native Share, click count, 5 credits once on first approved purchase (incl. Unlimited) | WORKING+TESTED | `test_10_referral_awards_once_on_first_paid_purchase` |
+| In-app notifications (bell), order history with status | WORKING+TESTED | browser flow |
+| Low-credit notices (2–3 dismissible, 1 "Last credit", 0 "Buy credits to scan"), hidden for owner/Unlimited | WORKING (untested for 1–3) | |
+| Admin: stats cards, pending first, reviewed history, user search, Set/Add/Reset with before/after + reason, Unlimited extend/revoke, adjustment history, scans with notes/archive, referral stats | WORKING+TESTED (API) | `test_9_set_add_reset_with_audit`; browser screens checked by eye |
+| Customer A cannot open B's scan, screenshot, order, proof | WORKING+TESTED | `test_11_customer_a_cannot_open_customer_b_records` |
+| Last 20 valid signals history | WORKING+TESTED | outcome always UNVERIFIED until milestone D |
+| Admin market/timeframe performance, cost monitor, pause switch, landing/testimonial editing | UNFINISHED | milestones C/D |
+
+## Milestones C–D
+UNFINISHED: MTF, Scan All, journal, calculator, PWA, public pages (C); outcome tracking, /accuracy, backtests, cost monitor, backups, readiness screen (D).
+BLOCKED: backtests + outcome tracking need a licensed historical data source (none approved); password-reset email needs an email provider.
 
 ## Next exact task
-Milestone B step 1: User model + hashed passwords + sessions + CSRF + credit ledger with unique operation IDs; charge 1 credit only after a LONG/SHORT is saved.
+Milestone C step 1: Multi-Timeframe Confirmation toggle (saved per account) and second-screenshot flow, using only higher-timeframe candles closed by the primary decision time.

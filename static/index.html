@@ -9,11 +9,36 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo" aria-hidden="true">◎</span> Balding AI</div>
-  <div class="tag">Pure price action. Explained.</div>
+  <a class="brand" href="#/"><span class="logo" aria-hidden="true">◎</span> Balding AI</a>
+  <div class="top-right">
+    <a id="bal" class="bal" href="#/profile" hidden></a>
+    <a id="bell" class="bell" href="#/notifications" aria-label="Notifications" hidden>🔔<span id="bell-n" hidden></span></a>
+  </div>
 </header>
+<div id="notice" class="notice" role="status" hidden></div>
 
 <main id="app">
+  <!-- public landing -->
+  <section id="s-landing" class="screen" hidden>
+    <h1 class="hero">Balding AI</h1>
+    <p class="hero-tag">Pure price action. Explained.</p>
+    <p>Upload a screenshot of your chart. Balding AI reads the candles and the prices on the right, checks ICT/SMC structure, and marks the evidence on your own screenshot: LONG, SHORT or NO TRADE, with the reasons.</p>
+    <a class="big-btn" href="#/register">Create Account</a>
+    <div class="row"><a class="btn wide" href="#/pricing">See Pricing</a><a class="btn wide ghost" href="#/login">Log in</a></div>
+    <p class="hint">Scans use credits. New accounts start with 0 credits.</p>
+  </section>
+
+  <!-- auth -->
+  <section id="s-auth" class="screen" hidden>
+    <h2 id="auth-title">Log in</h2>
+    <form id="auth-form" class="form" novalidate></form>
+    <p id="auth-msg" class="hint" role="alert"></p>
+    <div id="auth-links" class="row"></div>
+  </section>
+
+  <!-- generic page (pricing, checkout, orders, referrals, profile, history, notifications, admin) -->
+  <section id="s-page" class="screen" hidden></section>
+
   <!-- 1. upload -->
   <section id="s-upload" class="screen">
     <label class="big-btn" for="file" id="upload-label">
@@ -97,6 +122,14 @@
   <div class="fs-scroll" id="fs-scroll"></div>
 </div>
 
+<nav class="bottom" id="bottom-nav" hidden aria-label="Main">
+  <a href="#/" data-nav="home"><span aria-hidden="true">⌂</span>Home</a>
+  <a href="#/history" data-nav="history"><span aria-hidden="true">☰</span>History</a>
+  <a href="#/pricing" data-nav="pricing"><span aria-hidden="true">R</span>Pricing</a>
+  <a href="#/profile" data-nav="profile"><span aria-hidden="true">☺</span>Profile</a>
+  <a href="#/admin" data-nav="admin" id="nav-admin" hidden><span aria-hidden="true">★</span>Admin</a>
+</nav>
 <script src="/static/app.js"></script>
+<script src="/static/account.js"></script>
 </body>
 </html>

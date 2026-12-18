@@ -11,30 +11,11 @@ from PIL import Image, ImageFilter
 
 from balding import reader, synth
 from balding.app import create_app
-
-
-@pytest.fixture()
-def client(tmp_path):
-    app = create_app(tmp_path / "data", run_jobs_inline=True)
-    return app.test_client()
-
-
-def png(img: Image.Image) -> bytes:
-    b = io.BytesIO()
-    img.save(b, "PNG")
-    return b.getvalue()
+from conftest import Client, do_scan, make_owner
 
 
 def scan(client, img, market="EURUSD", tf="15M", filename="chart.png", **kw):
-    r = client.post("/api/uploads", data={"image": (io.BytesIO(png(img)), filename)},
-                    content_type="multipart/form-data")
-    assert r.status_code == 200, r.json
-    up = r.json
-    r = client.post("/api/scans", json={"upload_id": up["upload_id"], "market": market, "timeframe": tf, **kw})
-    assert r.status_code == 202
-    s = client.get(f"/api/scans/{r.json['scan_id']}").json
-    assert s["status"] in ("done", "failed")
-    return s
+    return do_scan(client, img, market, tf, filename, **kw)
 
 
 LONG = synth.scenario_long()
@@ -221,15 +202,19 @@ def test_upload_validation_and_metadata_stripped(client, tmp_path):
 
 def test_results_survive_restart_and_interrupted_jobs_fail_honestly(tmp_path):
     app = create_app(tmp_path / "d", run_jobs_inline=True)
-    c = app.test_client()
+    make_owner(app)
+    c = Client(app)
+    c.login("owner")
     s = scan(c, synth.render(LONG))
-    from balding.app import Scan, db
+    from balding.models import Scan, db
     with app.app_context():
-        stuck = Scan(id="x" * 32, upload_id=s["upload_id"], market="EURUSD", timeframe="15M", status="running")
-        db.session.add(stuck)
+        uid = db.session.get(Scan, s["id"]).user_id
+        db.session.add(Scan(id="x" * 32, user_id=uid, upload_id=s["upload_id"], market="EURUSD", timeframe="15M",
+                            status="running"))
         db.session.commit()
     app2 = create_app(tmp_path / "d", run_jobs_inline=True)
-    c2 = app2.test_client()
+    c2 = Client(app2)
+    c2.login("owner")  # sessions survive too, but log in fresh to prove stored credentials work
     assert c2.get(f"/api/scans/{s['id']}").json["result"]["decision"] == "LONG"
     st = c2.get("/api/scans/" + "x" * 32).json
     assert st["status"] == "failed" and "restarted" in st["error"]
