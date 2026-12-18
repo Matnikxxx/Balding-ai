@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070f">
+<title>Balding AI — Chart Scanner</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true">◎</span> Balding AI</div>
+  <div class="tag">Pure price action. Explained.</div>
+</header>
+
+<main id="app">
+  <!-- 1. upload -->
+  <section id="s-upload" class="screen">
+    <label class="big-btn" for="file" id="upload-label">
+      <span class="ico" aria-hidden="true">⬆</span> Upload Chart Screenshot
+    </label>
+    <input id="file" type="file" accept="image/png,image/jpeg" hidden>
+    <p class="hint">Keep the candles, market name, timeframe, and prices on the right visible. Crop out your account details.</p>
+    <div class="card small">
+      <b>Supported:</b> standard candlesticks on a normal (linear) price scale, 5M–1D.
+      Not supported yet: log or % scale, inverted scale, Heikin-Ashi, Renko, line charts.
+    </div>
+    <div id="resume" class="card small" hidden></div>
+  </section>
+
+  <!-- 2. preview / crop -->
+  <section id="s-preview" class="screen" hidden>
+    <h2>Preview</h2>
+    <div class="crop-wrap" id="crop-wrap">
+      <img id="preview-img" alt="Your chart screenshot preview">
+      <div id="crop-box" hidden>
+        <span class="h nw"></span><span class="h ne"></span><span class="h sw"></span><span class="h se"></span>
+      </div>
+    </div>
+    <p class="hint" id="crop-hint">Tap Crop to remove account details. Only the cropped image is sent.</p>
+    <div class="row">
+      <button id="btn-crop" class="btn">Crop</button>
+      <button id="btn-apply-crop" class="btn" hidden>Apply crop</button>
+      <label class="btn" for="file">Replace</label>
+      <button id="btn-cancel" class="btn ghost">Cancel</button>
+    </div>
+    <button id="btn-continue" class="big-btn">Continue</button>
+  </section>
+
+  <!-- 3. confirm market + timeframe -->
+  <section id="s-confirm" class="screen" hidden>
+    <h2>Confirm market and timeframe</h2>
+    <div id="detected" class="card small"></div>
+    <div class="tabs" id="cat-tabs" role="tablist"></div>
+    <div class="grid" id="market-btns"></div>
+    <div class="pills" id="tf-pills"></div>
+    <div id="mismatch" class="card warn" hidden></div>
+    <button id="btn-analyze" class="big-btn" disabled>Analyze My Chart</button>
+    <button id="btn-back" class="btn ghost wide">Back</button>
+  </section>
+
+  <!-- 4. progress -->
+  <section id="s-progress" class="screen" hidden>
+    <div class="radar" aria-hidden="true"><span></span></div>
+    <p id="stage" class="stage-text" role="status" aria-live="polite">Uploading</p>
+    <p class="hint">Analysis keeps running if you close this page. Reopen the app to see the result.</p>
+  </section>
+
+  <!-- 5. result -->
+  <section id="s-result" class="screen" hidden>
+    <div id="res-head"></div>
+    <div class="viewer-tools row">
+      <button class="btn seg" id="t-annot" aria-pressed="true">Annotated</button>
+      <button class="btn seg" id="t-orig" aria-pressed="false">Original</button>
+      <button class="btn seg" id="t-prices" aria-pressed="false">Show Prices Read</button>
+      <button class="btn seg" id="t-full">Full Screen</button>
+    </div>
+    <div class="stage" id="stage-box">
+      <img id="res-img" alt="Your chart with Balding AI markings">
+      <svg id="ov" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" aria-hidden="true"></svg>
+    </div>
+    <div id="prices-panel" class="card small" hidden></div>
+    <div id="res-body"></div>
+    <div class="row">
+      <button id="btn-again" class="big-btn">Scan another chart</button>
+    </div>
+  </section>
+</main>
+
+<div id="fs" class="fullscreen" hidden>
+  <div class="fs-bar">
+    <button class="btn" data-zoom="1">Fit</button>
+    <button class="btn" data-zoom="2">2×</button>
+    <button class="btn" data-zoom="3">3×</button>
+    <button class="btn" id="fs-close">Close</button>
+  </div>
+  <div class="fs-scroll" id="fs-scroll"></div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
