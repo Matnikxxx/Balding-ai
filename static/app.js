@@ -266,6 +266,8 @@ function renderSignal(r, body) {
   body.append(evidenceList(r.evidence, "Show Me Why — tap to highlight"));
   body.append(structureList(r));
   const cr = S.result;
+  if (cr.outcome) body.append(el("div", { class: "card small" }, el("b", {}, "Tracked outcome: "), outcomeChip(cr.outcome, cr.realized_r),
+    cr.outcome_reason ? el("p", { class: "dim" }, cr.outcome_reason) : null, el("a", { href: "#/accuracy" }, "How outcomes are checked")));
   body.append(el("div", { class: "card small" }, cr.batch_id ? "Included in Scan All batch (5 credits for all 18 markets)."
     : `Credits used: ${cr.credits_used}${cr.credits_used ? "" : cr.billed ? " (not charged)" : " (Owner/Unlimited: included)"}.`,
     el("div", { class: "row" }, el("button", { class: "btn", onclick: logTrade }, "Log This Trade"),

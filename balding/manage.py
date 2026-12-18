@@ -2,6 +2,8 @@
 
     python -m balding.manage create-owner --email you@example.com --username owner
     python -m balding.manage promote-owner --username existing_user
+    python -m balding.manage backup [--dest backups]
+    python -m balding.manage restore backups/balding-backup-....tar.gz --yes   (stop the app first)
 
 The password is typed at a hidden prompt (or BALDING_OWNER_PASSWORD for automated setups).
 """
@@ -12,9 +14,13 @@ import sys
 
 from werkzeug.security import generate_password_hash
 
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import backup as backup_mod
 from .app import create_app
 from .auth import new_ref_code
-from .models import User, db
+from .models import SiteSetting, User, db
 
 
 def main(argv=None):
@@ -25,8 +31,29 @@ def main(argv=None):
     c.add_argument("--username", required=True)
     pr = sub.add_parser("promote-owner")
     pr.add_argument("--username", required=True)
+    b = sub.add_parser("backup")
+    b.add_argument("--dest", default=os.environ.get("BALDING_BACKUP_DIR", "backups"))
+    r = sub.add_parser("restore")
+    r.add_argument("archive")
+    r.add_argument("--yes", action="store_true")
     a = p.parse_args(argv)
-    app = create_app()
+    data = Path(os.environ.get("BALDING_DATA", Path(__file__).resolve().parent.parent / "data"))
+    if a.cmd == "restore":
+        if not a.yes:
+            sys.exit("Stop the app, then run again with --yes. The current data folder is moved aside, not deleted.")
+        aside = backup_mod.restore(Path(a.archive), data)
+        print(f"Restored into {data}. Previous data kept at {aside}.")
+        return
+    app = create_app(data)
+    if a.cmd == "backup":
+        out = backup_mod.backup(data, Path(a.dest))
+        with app.app_context():
+            row = db.session.get(SiteSetting, "backup_last") or SiteSetting(key="backup_last")
+            row.value = datetime.now(timezone.utc).isoformat()
+            db.session.add(row)
+            db.session.commit()
+        print(f"Backup written: {out} (private: contains customer screenshots and records).")
+        return
     with app.app_context():
         if a.cmd == "create-owner":
             pw = os.environ.get("BALDING_OWNER_PASSWORD") or getpass.getpass("Owner password (min 10 chars): ")

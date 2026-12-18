@@ -17,6 +17,7 @@ function dashboard() {
           el("span", { class: "dim" }, " — also upload the next higher timeframe; its structure adds +10 or −10 confluence. No extra cost.")))),
     el("div", { class: "row" },
       el("a", { class: "btn wide", href: "#/scan-all" }, "Scan All 18 Markets"),
+      el("a", { class: "btn wide ghost", href: "#/backtest" }, "Backtest"),
       el("a", { class: "btn wide ghost", href: "#/history" }, "History"),
       el("a", { class: "btn wide ghost", href: "#/pricing" }, "Pricing")),
     lastBatch ? el("div", { class: "card small" }, "Your last Scan All is saved. ", el("a", { class: "btn", href: `#/batch/${lastBatch}` }, "Open Scan All")) : null);
@@ -191,14 +192,6 @@ function journalCard(e, j) {
     el("a", { class: "btn ghost", href: `#/scan/${e.scan_id}` }, "Open signal"), form);
 }
 
-/* ---------------- accuracy (honest placeholder until outcome tracking exists) ---------------- */
-function accuracyPage() {
-  page("Accuracy",
-    el("div", { class: "card" }, el("p", {}, "No accuracy figures yet."),
-      el("p", { class: "dim" }, "Signal outcomes are not tracked yet, so this page shows no win rate. When outcome tracking is added, each signal will be checked against later price data from a licensed source, and only verified outcomes will be counted. Your own trades are in your private journal.")),
-    el("a", { class: "btn", href: "#/journal" }, "Open my journal"));
-}
-
 /* ---------------- public pages ---------------- */
 let SITE = null;
 async function landing() {
@@ -230,6 +223,8 @@ async function landing() {
       .map(([t, d]) => el("details", { class: "card small" }, el("summary", {}, el("b", {}, t)), el("p", {}, d))),
     meta ? el("h2", {}, "18 markets") : null,
     meta ? el("div", { class: "card small" }, ...Object.entries(meta.markets).map(([c, ms]) => el("p", {}, el("b", {}, c + ": "), ms.map(([, n]) => n).join(", ")))) : null,
+    el("h2", {}, "Accuracy"),
+    el("p", {}, "Published signals are tracked against independent price data. No win rate is shown until at least 10 signals are resolved. ", el("a", { href: "#/accuracy" }, "See the accuracy page.")),
     el("h2", {}, "Pricing"),
     el("div", { class: "packs" }, ...packs.map((p) => el("div", { class: "card pack" + (p.code === "UNLIMITED" ? " unl" : "") },
       p.label ? el("div", { class: "pill" }, p.label) : null, el("h3", {}, p.name), el("div", { class: "pack-price mono" }, p.price),
@@ -251,6 +246,10 @@ const FAQ = [
   ["Why NO TRADE?", "When the structure, zone, location or risk-to-reward is not clear, it says so and tells you what to wait for. That is a result, not an error."],
   ["Why are prices marked ≈?", "Prices between printed labels are estimated from pixel positions. The reading error is shown with every result."],
   ["How do I pay?", "By bank transfer in rand. Credits are added once the owner confirms the transfer."],
+  ["What is a backtest?", "It re-draws past charts candle by candle, reads each with the same scanner, and checks what happened next. 2 credits per completed run, refunded if it fails. It needs licensed historical data; until the owner connects some, it is switched off."],
+  ["What is a retake?", "When the prices on the right, the candles or the market name cannot be read reliably, you are asked for a clearer screenshot instead of getting a guess. It costs nothing."],
+  ["How does Unlimited renew?", "There is no automatic debit. Buy another 30 days before or after it ends; renewing early adds 30 days to the current end date. Your credits are kept."],
+  ["How do I install it on my phone?", "iPhone: open the site in Safari, tap Share, then Add to Home Screen. Android: open it in Chrome, tap the menu, then Install app or Add to Home screen."],
   ["Is it financial advice?", "No. It is an educational tool that explains structure on your chart. You decide whether to trade."],
 ];
 function faqItems() { return FAQ.map(([q, a]) => el("details", { class: "card small" }, el("summary", {}, el("b", {}, q)), el("p", {}, a))); }

@@ -6,7 +6,7 @@ import uuid
 
 from flask import Blueprint, abort, g, jsonify, request
 
-from . import auth, jobs, money, pipeline
+from . import auth, jobs, money, ops, pipeline
 from .models import Batch, Scan, Upload, aware, db
 
 bp = Blueprint("batch", __name__, url_prefix="/api/batches")
@@ -91,6 +91,9 @@ def create():
     if problems:
         return jsonify(error="Fix the screenshots first.", problems=problems), 400
     q = quote(g.user)
+    stop = ops.gate(g.user, len(items))
+    if stop:
+        return jsonify(error=stop), 503
     # MTF in a batch only when higher-timeframe screenshots were actually given (the app does not ask for 36)
     b = Batch(id=uuid.uuid4().hex, op_id=op, user_id=g.user.id, timeframe=body["timeframe"], total=len(items),
               mtf=g.user.mtf_enabled and any(it["htf"] for it in items))

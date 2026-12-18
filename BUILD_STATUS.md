@@ -1,4 +1,4 @@
-# BUILD STATUS — updated 2026-12-18 (milestone C)
+# BUILD STATUS — updated 2026-12-18 (milestone D)
 
 Legend: **WORKING+TESTED** · WORKING (untested) · UNFINISHED · BLOCKED
 
@@ -44,9 +44,9 @@ Legend: **WORKING+TESTED** · WORKING (untested) · UNFINISHED · BLOCKED
 | Low-credit notices (2–3 dismissible, 1 "Last credit", 0 "Buy credits to scan"), hidden for owner/Unlimited | WORKING (untested for 1–3) | |
 | Admin: stats cards, pending first, reviewed history, user search, Set/Add/Reset with before/after + reason, Unlimited extend/revoke, adjustment history, scans with notes/archive, referral stats | WORKING+TESTED (API) | `test_9_set_add_reset_with_audit`; browser screens checked by eye |
 | Customer A cannot open B's scan, screenshot, order, proof | WORKING+TESTED | `test_11_customer_a_cannot_open_customer_b_records` |
-| Last 20 valid signals history | WORKING+TESTED | outcome always UNVERIFIED until milestone D |
+| Last 20 valid signals history with tracked outcome + labelled icons | WORKING+TESTED | `test_forward_tracking_checkpoint_and_restart` |
 | Admin landing tagline / live counters toggle / testimonials (hidden until published) | WORKING+TESTED (C) | `test_site_settings_and_testimonials` |
-| Admin market/timeframe performance, cost monitor, pause switch | UNFINISHED | milestone D |
+| Admin market/timeframe performance, cost monitor, pause switch | WORKING+TESTED (D) | `test_pause_and_daily_limit`, d05 |
 
 ## Milestone C — MTF, Scan All, journal, calculator, PWA, public pages
 | Feature | Status | Evidence |
@@ -68,9 +68,30 @@ Legend: **WORKING+TESTED** · WORKING (untested) · UNFINISHED · BLOCKED
 | "Add to Home Screen" on a real iPhone/Android | NOT TESTED | emulated Chromium only |
 | MTF inside Scan All | NOT OFFERED | would need 36 uploads; the page says so |
 
-## Milestone D
-UNFINISHED: outcome tracking, /accuracy figures, backtests, cost monitor + pause switch, backups, readiness screen.
-BLOCKED: backtests + outcome tracking need a licensed historical data source (none approved); password-reset email needs an email provider.
+## Milestone D — outcome tracking, accuracy, backtests, operations, recovery, handoff
+| Feature | Status | Evidence |
+|---|---|---|
+| Canonical signals (immutable levels, strategy version, publication time, evidence); customer history links to them; same setup from many customers = one signal | WORKING+TESTED | `test_same_setup_from_many_customers_is_one_signal` |
+| Fill policy: limit entry, target-before-entry not a win, same-candle order → finer data or AMBIGUOUS, gap losses, 7-day horizon, INCOMPLETE DATA | WORKING+TESTED | `test_fill_*`, `test_target_before_entry_*`, `test_unknown_order_*`, `test_gap_*`, `test_missing_data_*` |
+| Screenshot not current (price at upload ≠ chart) → UNVERIFIED, never a forward prediction | WORKING+TESTED | `test_screenshot_not_current_is_not_a_prediction` |
+| Catch-up processes every unchecked candle in order from a saved checkpoint; survives restart; owner "Catch up now"; last successful check shown; optional hourly thread | WORKING+TESTED | `test_forward_tracking_checkpoint_and_restart` (fixture data) |
+| Public /accuracy (all states, wins, losses, rate with denominator, planned vs realized R, market/timeframe breakdown, ≥10 resolved before %) + personal (≥5, best group) ; demo/backtest/journal excluded | WORKING+TESTED | `test_accuracy_threshold_and_exclusions`, d04 |
+| **Real forward tracking** | BLOCKED | needs a licensed market-data source; every real signal stays UNVERIFIED (shown honestly) |
+| Backtest page: market, timeframe, MTF, 30/60/90/180/365 days; real coverage + candle count + truncation shown before paying | WORKING+TESTED | `test_backtest_billing_coverage_and_privacy`, d02 |
+| Backtest engine: past-only charts through the same reader + strategy; MTF forming candle from closed data only; one trade per market, 10-candle cooldown; same fill policy | WORKING+TESTED | `test_backtest_uses_no_future_data` |
+| Backtest billing: 2 credits (also with 0 signals), owner/Unlimited 0, failed run refunded once, double tap = one run, saved report free, resume from checkpoint after restart | WORKING+TESTED | `test_backtest_*`, `test_7_full_money_walk` |
+| Backtest report: totals, rate + denominator, pending/unfilled/ambiguous, planned vs realized R, cumulative R, drawdown, confidence bands, dated trades, equity curve from 0, last five reports; labelled gross | WORKING+TESTED | d03/d07 |
+| **Real backtests** | BLOCKED | needs licensed historical data. Demo mode uses FICTIONAL generated prices, clearly labelled |
+| Owner operations: pause switch, daily analysis limit, usage + CPU time + cost estimate, jobs, failures, backtest usage | WORKING+TESTED | `test_pause_and_daily_limit`, d05 |
+| Readiness screen naming every missing dependency | WORKING+TESTED | `test_readiness_names_missing_dependencies`, d06 |
+| Backup / restore CLI (consistent while running; restore keeps old data aside) | WORKING+TESTED | `test_backup_and_restore_round_trip` |
+| Restart keeps balances, approvals, signals, access rules, job checkpoints (test 13) | WORKING+TESTED | `test_13_restart_keeps_records_and_access`, restart parts of tracking/backtest/batch tests |
+| Screens at 320/390/430 px without sideways scroll (accuracy, backtest, history, admin) | WORKING+TESTED (**emulated**) | `d_flow.js` |
+| Handoff: HANDOFF.md (dependencies, test/production checklist, restore), README backups | DONE | |
+| Real phones, real broker screenshots | NOT TESTED | |
+| Password-reset email | BLOCKED | no email provider |
 
 ## Next exact task
-Milestone D step 1: outcome-tracking design that needs no paid data source (customer-confirmed outcomes from later screenshots), and the owner cost monitor + pause switch. Ask the owner before connecting any paid data provider.
+Owner decisions, not code: (1) choose and license a market-data provider (may cost money; needs your approval) so
+outcome tracking and backtests can run on real prices; (2) choose a host with persistent disk + HTTPS; (3) choose an
+email provider. Then: implement that provider's `Source` adapter and test it against a week of real data.

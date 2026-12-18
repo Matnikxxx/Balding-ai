@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from datetime import timedelta
 
 from flask import current_app
 
-from . import money, pipeline
+from . import money, pipeline, tracking
 from .models import Batch, Scan, Upload, User, aware, db, now
 
 _slots = threading.Semaphore(2)
@@ -41,6 +42,7 @@ def run_scan(app, scan_id: str):
             db.session.commit()
 
         with _slots:
+            t0 = time.thread_time()
             s.status = "running"
             progress("Reading price scale")
             try:
@@ -49,6 +51,8 @@ def run_scan(app, scan_id: str):
                 res = pipeline.run(upload_path(app, s.upload_id), s.market, s.timeframe, progress,
                                    s.confirmed_mismatch, htf=htf_arg(app, s))
                 s.result_json, s.decision, s.status = json.dumps(res), res["decision"], "done"
+                if res["decision"] in ("LONG", "SHORT"):
+                    tracking.link_scan(s, res, demo=bool(app.config.get("DEMO")))
                 u = db.session.get(User, s.user_id)
                 # single scans: charge exactly 1, only for a saved LONG/SHORT, in the same commit as the result
                 if res["decision"] in ("LONG", "SHORT") and s.billed and not u.scans_free():
@@ -63,6 +67,7 @@ def run_scan(app, scan_id: str):
                 app.logger.error("scan %s failed: %s", scan_id, type(e).__name__)
                 s.status, s.error, s.result_json = "failed", "The analysis did not finish.", None
             s.finished_at, s.stage = now(), None
+            s.cpu_ms = int((time.thread_time() - t0) * 1000)  # operator's processing cost, recorded per job
             db.session.commit()
 
 

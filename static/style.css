@@ -147,3 +147,6 @@ details.card>summary{cursor:pointer;list-style:none}
 details.card>summary::-webkit-details-marker{display:none}
 .foot{margin:28px 0 12px;text-align:center}
 .foot a{color:var(--blue)}
+/* milestone D */
+.curve{width:100%;height:auto;display:block}
+table.lv th{text-align:left;color:var(--muted);font-weight:600;font-size:13px}

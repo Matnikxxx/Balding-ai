@@ -1,8 +1,8 @@
 // Balding AI service worker. Caches ONLY the public app shell (code, styles, icons).
 // Never caches /api/ (balances, scans, screenshots, receipts, journals, admin) and never queues requests:
 // a paid action made offline simply fails and nothing is charged.
-const CACHE = "balding-shell-v3";
-const SHELL = ["/", "/static/style.css", "/static/app.js", "/static/account.js", "/static/pages.js",
+const CACHE = "balding-shell-v4";
+const SHELL = ["/", "/static/style.css", "/static/app.js", "/static/account.js", "/static/pages.js", "/static/d.js",
   "/static/manifest.webmanifest", "/static/icons/icon-192.png", "/static/icons/icon-512.png",
   "/static/icons/apple-touch-icon.png", "/favicon.ico"];
 

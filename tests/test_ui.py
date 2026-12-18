@@ -86,3 +86,21 @@ def test_milestone_c_flow_in_browser(tmp_path):
                        capture_output=True, text=True, timeout=900, cwd="/tmp")
     srv.shutdown()
     assert p.returncode == 0, p.stdout + p.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node + playwright needed")
+def test_milestone_d_flow_in_browser(tmp_path, monkeypatch):
+    monkeypatch.setenv("BALDING_BACKTEST_MAX_BARS", "15")
+    app = create_app(tmp_path / "data", demo=True)
+    make_owner(app)
+    srv = make_server("127.0.0.1", 0, app, threaded=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    chart = tmp_path / "long.png"
+    synth.render(synth.scenario_long()).save(chart)
+    out = Path(__file__).resolve().parent.parent / "docs" / "evidence" / "d"
+    out.mkdir(parents=True, exist_ok=True)
+    js = Path(__file__).with_name("d_flow.js")
+    p = subprocess.run(["node", str(js), f"http://127.0.0.1:{srv.port}", str(chart), str(out), PW],
+                       capture_output=True, text=True, timeout=900, cwd="/tmp")
+    srv.shutdown()
+    assert p.returncode == 0, p.stdout + p.stderr

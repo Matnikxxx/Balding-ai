@@ -1,4 +1,4 @@
-# Balding AI strategy — version smc-1.0.0 (reader-1.0.0)
+# Balding AI strategy — version smc-1.0.0 (reader-1.0.1)
 
 The **reader** (`balding/reader.py`) turns pixels into candles. The **strategy engine**
 (`balding/strategy.py`) decides. The engine never sees the image, filename or symbol.
@@ -47,3 +47,25 @@ BOS +25 · CHoCH in sequence +10 · OB +20 · FVG +15 · sweep +15 · premium/di
 - The second screenshot must show the same market and the required timeframe, be uploaded within 15 minutes of the first, and its last price must match the primary last price within (primary last candle range + 3 × primary reading error + 2 × HTF reading error). Otherwise: NOT VERIFIED, no score change.
 - HTF bias = direction of the last BOS/CHoCH that closed on a completed HTF candle (the forming candle is never used). No break: NEUTRAL.
 - Same direction as the LONG/SHORT: CONFIRMED +10. Opposite: CONFLICT −10. NO TRADE: shown for information, no change. Applied once after the base score is capped; final score clamped to 0–100.
+
+## Outcome tracking (fill policy) — used for /accuracy and backtests
+- Each LONG/SHORT becomes one canonical signal (strategy version, publication time, levels, evidence). The same setup
+  uploaded by several customers within 4 candles (minimum 1 hour), with levels within 2× reading error, is ONE signal.
+- Forward tracking needs a licensed price source. First check: the source price at upload time must match the chart's
+  last price within max(3 × reading error, 0.1 %). Otherwise UNVERIFIED (screenshot not current or a different feed).
+- Only candles that START after publication count. Entry = limit order at the entry price.
+- Target touched before the entry fills: EXPIRED, never a win. Entry and target, or stop and target, in one candle:
+  finer candles decide if available; otherwise AMBIGUOUS. The favourable outcome is never assumed.
+- WIN = +planned RR. LOSS = −1R, or worse if the candle opened beyond the stop.
+- Horizon 7 days: unfilled → EXPIRED; still open → EXPIRED, marked at the last close. Missing data → INCOMPLETE DATA.
+- Catch-up processes every unchecked completed candle in order from each signal's saved checkpoint.
+- Public accuracy: non-demo canonical signals only. Win rate = wins ÷ (wins + losses), shown only after 10 resolved
+  signals in that group (personal: 5). Backtests, journal entries and demo charts are never counted.
+
+## Backtests
+- Each decision: the chart is drawn from the last 120 candles that had CLOSED by that time (the decision candle is the
+  rightmost, read as still forming), scaled only from those candles, then read by the same reader and strategy.
+- MTF: the higher-timeframe chart's forming candle is rebuilt only from lower-timeframe candles already closed.
+- Up to 500 evaluated candles after 120 warm-up candles; the real covered range is shown before paying.
+- One open trade per market; 10-candle cooldown after a trade closes. Same fill policy as above.
+- Gross results: spread, fees and slippage are not modelled. R is simulated, not rand.

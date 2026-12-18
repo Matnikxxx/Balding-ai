@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import threading
 import secrets
 import uuid
 from datetime import timedelta
@@ -13,8 +14,8 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_file, send_from_directory
 from PIL import Image, ImageOps
 
-from . import auth, jobs, money, pipeline
-from .models import (CreditEntry, Notification, Order, Proof, ReferralReward, Scan, Upload, User, aware, db, migrate,
+from . import auth, jobs, money, ops, pipeline, tracking
+from .models import (CanonicalSignal, CreditEntry, Notification, Order, Proof, ReferralReward, Scan, Upload, User, aware, db, migrate,
                      now)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -76,6 +77,7 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
         PERMANENT_SESSION_LIFETIME=timedelta(days=14),
         DEMO_RESET_LINKS=(os.environ.get("BALDING_DEMO") == "1") if demo is None else demo,
         DATA=data, INLINE=run_jobs_inline)
+    app.config["DEMO"] = app.config["DEMO_RESET_LINKS"]  # demo: fictional data allowed, results never public
     app.json.sort_keys = False  # keep catalogue and market order
     db.init_app(app)
     app.register_blueprint(auth.bp)
@@ -116,7 +118,7 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
         return send_from_directory(ROOT / "static", "index.html")
 
     # public pages are the same single-page app; the script shows the page for the path
-    for path in ("/about", "/faq", "/journal", "/accuracy", "/scan-all"):
+    for path in ("/about", "/faq", "/journal", "/accuracy", "/scan-all", "/backtest"):
         app.add_url_rule(path, f"page_{path[1:]}", index)
 
     @app.get("/manifest.webmanifest")
@@ -202,6 +204,9 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
         market, tf = body.get("market"), body.get("timeframe")
         if market not in pipeline.MARKET_NAMES or tf not in pipeline.TIMEFRAMES:
             return jsonify(error="Choose a supported market and timeframe."), 400
+        stop = ops.gate(g.user, 1)
+        if stop:
+            return jsonify(error=stop), 503
         billed = not g.user.scans_free()
         if billed and g.user.credits - held_credits(g.user.id) < 1:
             return jsonify(error="Buy credits to scan.", need_credits=True), 402
@@ -235,6 +240,13 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
         start(sid)
         return jsonify(scan_id=sid), 202
 
+    def outcome(s):
+        c = db.session.get(CanonicalSignal, s.canonical_id) if s.canonical_id else None
+        if not c:
+            return {"outcome": "UNVERIFIED", "outcome_reason": "Not tracked."}
+        return {"outcome": c.status, "outcome_reason": c.status_reason, "realized_r": c.realized_r,
+                "signal_id": c.id, "demo": c.demo}
+
     def scan_json(s):
         out = {"id": s.id, "status": s.status, "stage": s.stage, "market": s.market, "timeframe": s.timeframe,
                "upload_id": s.upload_id, "uploaded_at": aware(s.created_at).isoformat(), "error": s.error,
@@ -242,6 +254,8 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
                "mtf": bool(s.mtf)}
         if s.result_json:
             out["result"] = json.loads(s.result_json)
+        if s.decision in ("LONG", "SHORT"):
+            out.update(outcome(s))
         return out
 
     @app.get("/api/scans/<sid>")
@@ -261,7 +275,7 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
             r = json.loads(s.result_json)
             out.append({"id": s.id, "market": s.market, "timeframe": s.timeframe, "direction": s.decision,
                         "entry": r["entry"], "sl": r["sl"], "tp": r["tp"], "rr": r["rr"], "score": r["score"],
-                        "at": aware(s.created_at).isoformat(), "outcome": "UNVERIFIED", "credits_used": s.credits_used})
+                        "at": aware(s.created_at).isoformat(), "credits_used": s.credits_used, **outcome(s)})
         return jsonify(history=out)
 
     # ------------------------------------------------------------ orders + proofs
@@ -379,12 +393,26 @@ def create_app(data_dir: str | os.PathLike | None = None, run_jobs_inline: bool 
         db.session.commit()
         return jsonify(user=auth.public_user(g.user))
 
-    from . import batch, journal, site
-    app.register_blueprint(batch.bp)
-    app.register_blueprint(journal.bp)
-    app.register_blueprint(site.bp)
+    from . import backtest, batch, journal, site
+    for m in (batch, journal, site, ops, backtest):
+        app.register_blueprint(m.bp)
     jobs.recover(app)
+    backtest.recover(app)
+    if os.environ.get("BALDING_TRACKER_HOURLY") == "1" and not run_jobs_inline:
+        threading.Thread(target=_hourly_tracker, args=(app,), daemon=True).start()
     return app
+
+
+def _hourly_tracker(app):
+    """One catch-up per hour; each run processes every unchecked candle since each signal's checkpoint."""
+    import time
+    while True:
+        try:
+            with app.app_context():
+                tracking.catch_up(app)
+        except Exception as e:  # keep running; the owner sees the last successful check time
+            app.logger.error("tracker failed: %s", type(e).__name__)
+        time.sleep(3600)
 
 
 if __name__ == "__main__":

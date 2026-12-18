@@ -14,7 +14,7 @@ import pytesseract
 from PIL import Image, ImageOps
 from scipy import ndimage
 
-READER_VERSION = "reader-1.0.0"
+READER_VERSION = "reader-1.0.1"  # 1.0.1: shapes cut by the axis edge (price badges) ignored
 NUM_WHITELIST = "-c tessedit_char_whitelist=0123456789.,:%-"
 
 
@@ -344,6 +344,8 @@ def extract_candles(arr, bg, x_right: int, top: int, bot: int, cal: Calibration,
         w = sl[1].stop - sl[1].start
         if h < 2 and w < 2:
             continue
+        if sl[1].stop >= W - 1 and w < 12:
+            continue  # cut by the price axis: a price badge's edge, not a candle
         sub = lab[sl] == i + 1
         comps.append({"sl": sl, "w": w, "h": h, "sub": sub, "fill": sub.mean(), "id": i + 1})
     if len(comps) < 20:

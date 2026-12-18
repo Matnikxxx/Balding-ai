@@ -71,6 +71,7 @@ async function route() {
       case "accuracy": return accuracyPage();
       case "scan-all": return needLogin() || scanAll();
       case "batch": return needLogin() || batchPage(arg);
+      case "backtest": return needLogin() || (arg ? backtestReport(arg) : backtestPage());
       case "login": case "register": case "forgot": return authPage(name);
       case "pricing": return pricing();
       case "checkout": return needLogin() || checkout(+arg);
@@ -240,7 +241,7 @@ async function profile() {
     el("div", { class: "card" }, el("h3", {}, "Unlimited"),
       u.unlimited_active ? el("p", {}, `Active until ${fmtDate(u.unlimited_until)}. Renewing early adds 30 days to this date.`) : el("p", {}, u.unlimited_until ? `Expired ${fmtDate(u.unlimited_until)}.` : "Not active."),
       el("button", { class: "btn", onclick: () => buy("UNLIMITED") }, u.unlimited_active ? "Renew (R800 / 30 days)" : "Get Unlimited (R800 / 30 days)")),
-    el("div", { class: "row" }, el("a", { class: "btn", href: "#/orders" }, "My orders"), el("a", { class: "btn", href: "#/pricing" }, "Pricing"), el("a", { class: "btn", href: "#/history" }, "History"),
+    el("div", { class: "row" }, el("a", { class: "btn", href: "#/orders" }, "My orders"), el("a", { class: "btn", href: "#/pricing" }, "Pricing"), el("a", { class: "btn", href: "#/history" }, "History"), el("a", { class: "btn", href: "#/backtest" }, "Backtest"),
       el("a", { class: "btn", href: "#/referrals" }, "Referrals"), el("a", { class: "btn", href: "#/notifications" }, "Notifications")),
     el("div", { class: "card" }, el("h3", {}, "Credit history"), w.ledger.length ? el("table", { class: "lv" },
       ...w.ledger.map((e) => el("tr", {}, el("td", {}, `${e.kind}${e.note ? " · " + e.note : ""}`, el("div", { class: "dim" }, fmtDate(e.at))),
@@ -255,7 +256,9 @@ async function historyPage() {
     history.length ? el("div", {}, ...history.map((h) => el("a", { class: "card row-card", href: `#/scan/${h.id}` },
       el("div", {}, el("b", { class: h.direction === "LONG" ? "ok" : "bad" }, (h.direction === "LONG" ? "▲ " : "▼ ") + h.direction), ` ${h.market} · ${h.timeframe}`,
         el("div", { class: "mono dim" }, `E ≈${h.entry} · SL ≈${h.sl} · TP ≈${h.tp} · ${h.rr}R`),
-        el("div", { class: "dim" }, `${h.score}/100 confluence · ${fmtDate(h.at)} · outcome: unverified`))))) : el("p", {}, "No signals yet. NO TRADE results are not saved here."));
+        el("div", { class: "dim" }, `${h.score}/100 confluence · ${fmtDate(h.at)}`),
+        el("div", {}, outcomeChip(h.outcome, h.realized_r), h.demo ? el("span", { class: "dim" }, " · demo chart") : null))))) : el("p", {}, "No signals yet. NO TRADE results are not saved here."),
+    el("p", { class: "dim" }, "Outcome icons: ✓ win · ✗ loss · … waiting for entry · ◷ open · – expired · ? ambiguous · ⚠ incomplete data · ○ unverified."));
 }
 async function openScan(id) {
   const s = await api(`/api/scans/${id}`);
@@ -267,7 +270,7 @@ async function openScan(id) {
 async function admin() {
   if (!ME.is_owner) { page("Not allowed", el("p", {}, "This page is for the owner.")); return; }
   const [st, ord] = await Promise.all([api("/api/admin/stats"), api("/api/admin/orders")]);
-  const usersBox = el("div"), scansBox = el("div"), adjBox = el("div"), refBox = el("div"), siteBox = el("div");
+  const usersBox = el("div"), scansBox = el("div"), adjBox = el("div"), refBox = el("div"), siteBox = el("div"), opsBox = el("div"), readyBox = el("div");
   page("Owner dashboard",
     el("div", { class: "stats" }, stat("Users", st.users), stat("Valid scans", st.valid_scans), stat("Approved revenue", st.approved_revenue), stat("Pending payments", st.pending_payments)),
     el("h3", {}, "Pending payments"), ...(ord.pending.length ? ord.pending.map(orderCard) : [el("p", { class: "dim" }, "None pending.")]),
@@ -276,6 +279,8 @@ async function admin() {
     el("details", { ontoggle: (e) => e.target.open && loadScans(scansBox) }, el("summary", { class: "btn" }, "Scans"), scansBox),
     el("details", { ontoggle: (e) => e.target.open && loadAdj(adjBox) }, el("summary", { class: "btn" }, "Adjustment history"), adjBox),
     el("details", { ontoggle: (e) => e.target.open && loadRefs(refBox) }, el("summary", { class: "btn" }, "Referrals"), refBox),
+    el("details", { ontoggle: (e) => e.target.open && loadOps(opsBox) }, el("summary", { class: "btn" }, "Operations: pause, limits, costs, tracking"), opsBox),
+    el("details", { ontoggle: (e) => e.target.open && loadReadiness(readyBox) }, el("summary", { class: "btn" }, "Readiness checklist"), readyBox),
     el("details", { ontoggle: (e) => e.target.open && loadSite(siteBox) }, el("summary", { class: "btn" }, "Public site: tagline, counters, testimonials"), siteBox));
 }
 function orderCard(o) {

@@ -179,6 +179,8 @@ class Scan(db.Model):
     mtf = db.Column(db.Boolean, default=False, nullable=False, server_default="0")  # setting recorded per scan
     htf_upload_id = db.Column(db.String(32), db.ForeignKey("upload.id"))
     batch_id = db.Column(db.String(32), db.ForeignKey("batch.id"), index=True)
+    canonical_id = db.Column(db.String(32), db.ForeignKey("canonical_signal.id"), index=True)
+    cpu_ms = db.Column(db.Integer, default=0, nullable=False, server_default="0")  # operator cost, not customer credits
 
 
 class ScanNote(db.Model):
@@ -251,6 +253,62 @@ class Testimonial(db.Model):
     author = db.Column(db.String(60), nullable=False)
     published = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=now, nullable=False)
+
+
+class CanonicalSignal(db.Model):
+    """One independent prediction. Many customers uploading the same setup share one record; their Scan rows are
+    the customer history. Levels are immutable after creation; only the tracking fields change."""
+    id = db.Column(db.String(32), primary_key=True)
+    strategy_version = db.Column(db.String(24), nullable=False)
+    market = db.Column(db.String(16), nullable=False, index=True)
+    timeframe = db.Column(db.String(8), nullable=False)
+    direction = db.Column(db.String(8), nullable=False)
+    entry = db.Column(db.Numeric(18, 8), nullable=False)
+    sl = db.Column(db.Numeric(18, 8), nullable=False)
+    tp = db.Column(db.Numeric(18, 8), nullable=False)
+    rr = db.Column(db.Float, nullable=False)
+    score = db.Column(db.Integer, nullable=False)
+    last_price = db.Column(db.Numeric(18, 8))      # chart's last price, to check the screenshot was current
+    price_err = db.Column(db.Float)
+    chart_time = db.Column(db.DateTime)            # not readable from screenshots yet
+    published_at = db.Column(db.DateTime, nullable=False, index=True)
+    first_scan_id = db.Column(db.String(32), nullable=False)
+    evidence_json = db.Column(db.Text, nullable=False)
+    demo = db.Column(db.Boolean, default=False, nullable=False)  # demo/fictional: never in public accuracy
+    status = db.Column(db.String(16), default="UNVERIFIED", nullable=False, index=True)
+    status_reason = db.Column(db.String(300))
+    source = db.Column(db.String(40))
+    fill_price = db.Column(db.Numeric(18, 8))
+    filled_at = db.Column(db.DateTime)
+    closed_at = db.Column(db.DateTime)
+    realized_r = db.Column(db.Float)
+    last_close = db.Column(db.Numeric(18, 8))      # last source close processed (marks an expired open trade)
+    checked_until = db.Column(db.DateTime)         # checkpoint: every source candle before this was processed
+    updated_at = db.Column(db.DateTime, default=now, nullable=False)
+
+
+class Backtest(db.Model):
+    id = db.Column(db.String(32), primary_key=True)
+    op_id = db.Column(db.String(40), unique=True, nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    market = db.Column(db.String(16), nullable=False)
+    timeframe = db.Column(db.String(8), nullable=False)
+    mtf = db.Column(db.Boolean, default=False, nullable=False)
+    period_days = db.Column(db.Integer, nullable=False)
+    source = db.Column(db.String(40), nullable=False)
+    demo = db.Column(db.Boolean, default=False, nullable=False)
+    coverage_json = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(16), default="running", nullable=False)  # running|done|failed
+    progress = db.Column(db.Integer, default=0, nullable=False)  # checkpoint: bars evaluated so far
+    total = db.Column(db.Integer, default=0, nullable=False)
+    state_json = db.Column(db.Text)                # checkpoint state (open trade, cooldown, trades so far)
+    report_json = db.Column(db.Text)
+    credits_charged = db.Column(db.Integer, default=0, nullable=False)
+    refunded = db.Column(db.Boolean, default=False, nullable=False)
+    cpu_ms = db.Column(db.Integer, default=0, nullable=False)
+    error = db.Column(db.String(200))
+    created_at = db.Column(db.DateTime, default=now, nullable=False)
+    finished_at = db.Column(db.DateTime)
 
 
 def migrate():

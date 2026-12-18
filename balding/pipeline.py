@@ -125,7 +125,7 @@ def run(path, market: str, timeframe: str, progress=lambda s: None, confirmed_mi
                          "tp": cal.y(res["tp"])},
             zones=[px_shape({"t": "zone", "i0": z["i"], "lo": z["lo"], "hi": z["hi"], "kind": z["type"],
                              "dir": "bull" if res["decision"] == "LONG" else "bear"}) for z in res["zones_all"]],
-            raw={"entry": res["entry"], "sl": res["sl"], "tp": res["tp"]},
+            raw={"entry": res["entry"], "sl": res["sl"], "tp": res["tp"], "last": C[-1]["c"], "err": rd.price_err},
         )
     else:  # NO_TRADE
         ev = []
