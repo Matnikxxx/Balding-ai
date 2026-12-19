@@ -11,7 +11,10 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 import bisect
+import io
 import json
+import re
+import zipfile
 import zlib
 
 import numpy as np
@@ -174,6 +177,8 @@ def parse_prices(text: str, tz_offset_hours: float = 0.0) -> list:
             else:
                 ts = r[head.index(tkey)]
             ts = ts.replace(".", "-") if ts[:4].isdigit() and ts[4:5] == "." else ts
+            if len(ts) == 15 and ts[8] == " " and ts.replace(" ", "").isdigit():   # HistData ASCII: 20240102 170000
+                ts = f"{ts[:4]}-{ts[4:6]}-{ts[6:8]} {ts[9:11]}:{ts[11:13]}:{ts[13:]}"
             if ts.replace(".", "").isdigit():
                 v = float(ts)
                 t = datetime.fromtimestamp(v / 1000 if v > 1e11 else v, timezone.utc)
@@ -187,10 +192,7 @@ def parse_prices(text: str, tz_offset_hours: float = 0.0) -> list:
             raise ValueError(f"Line {n}: high/low do not contain open/close.")
         out.append(dict(t=t, o=o, h=h, l=l, c=c))
     out.sort(key=lambda b: b["t"])
-    dedup = [b for i, b in enumerate(out) if i == 0 or b["t"] != out[i - 1]["t"]]
-    if len(dedup) < 200:
-        raise ValueError(f"Only {len(dedup)} candles. Export at least 200 (more is better).")
-    return dedup
+    return [b for i, b in enumerate(out) if i == 0 or b["t"] != out[i - 1]["t"]]
 
 
 def interval_tf(bars: list) -> str:
@@ -259,14 +261,62 @@ def _load_json(path, mtime):
     return {"tf": raw["tf"], "bars": bars, "ts": [b["t"] for b in bars], "file": raw["file"], "tz": raw["tz"]}
 
 
-def import_prices(folder, market: str, text: str, filename: str, tz_offset_hours: float = 0.0) -> dict:
-    """Validate and store one market's candles (replaces that market's previous file)."""
-    bars = parse_prices(text, tz_offset_hours)
-    tf = interval_tf(bars)
+HISTDATA_TZ = -5.0   # HistData.com times are EST without daylight saving, all year
+MAX_UNZIPPED = 300 * 1024 * 1024
+
+
+def is_histdata(name: str, text: str) -> bool:
+    n = Path(name).name.upper()
+    return n.startswith(("DAT_ASCII", "DAT_MT", "DAT_XLSX", "DAT_NT", "HISTDATA")) or bool(
+        re.match(r"\d{8} \d{6};", text.lstrip()[:16]))
+
+
+def read_files(files) -> list:
+    """[(name, bytes)] -> [(name, text)]; zip archives (HistData downloads) are opened and their .csv/.txt price files read."""
+    out = []
+    for name, data in files:
+        if data[:4] == b"PK\x03\x04":
+            try:
+                z = zipfile.ZipFile(io.BytesIO(data))
+            except zipfile.BadZipFile:
+                raise ValueError(f"{name}: the zip file is damaged.")
+            members = [i for i in z.infolist() if i.filename.lower().endswith(".csv")] or \
+                      [i for i in z.infolist() if i.filename.lower().endswith(".txt")]   # HistData adds a .txt report
+            if sum(i.file_size for i in members) > MAX_UNZIPPED:
+                raise ValueError(f"{name}: too large once unzipped.")
+            out += [(i.filename, z.read(i).decode("utf-8-sig")) for i in members]
+        else:
+            out.append((name, data.decode("utf-8-sig")))
+    if not out:
+        raise ValueError("No price file found (expected .csv, or a .zip containing one).")
+    return out
+
+
+def import_prices(folder, market: str, files, tz_offset_hours=None) -> dict:
+    """Validate and store one market's candles. files = [(name, bytes)]; .zip allowed. New candles are merged into
+    that market's existing prices (same time: the new file wins). tz_offset_hours=None: HistData files -5, others 0."""
+    bars = []
+    texts = read_files(files)
+    for name, text in texts:
+        tz = tz_offset_hours if tz_offset_hours is not None else (HISTDATA_TZ if is_histdata(name, text) else 0.0)
+        try:
+            bars += parse_prices(text, tz)
+        except ValueError as e:
+            raise ValueError(f"{Path(name).name}: {e}")
     folder = Path(folder)
+    old = CsvSource(folder)._load(market)
+    if old and bars and old["tf"] == interval_tf(sorted(bars, key=lambda b: b["t"])):
+        new_t = {b["t"] for b in bars}
+        bars += [b for b in old["bars"] if b["t"] not in new_t]
+    bars.sort(key=lambda b: b["t"])
+    bars = [b for i, b in enumerate(bars) if i == 0 or b["t"] != bars[i - 1]["t"]]
+    if len(bars) < 200:
+        raise ValueError(f"Only {len(bars)} candles. Export at least 200 (more is better).")
+    tf = interval_tf(bars)
     folder.mkdir(parents=True, exist_ok=True)
+    names = ", ".join(Path(n).name for n, _ in texts)
     (folder / f"{market}.json").write_text(json.dumps({
-        "tf": tf, "file": Path(filename).name[:80], "tz": tz_offset_hours,
+        "tf": tf, "file": (names if len(names) <= 80 else names[:77] + "..."), "tz": tz_offset_hours,
         "bars": [[int(b["t"].timestamp()), b["o"], b["h"], b["l"], b["c"]] for b in bars]}))
     return {"market": market, "timeframe": tf, "candles": len(bars), "from": bars[0]["t"].isoformat(),
-            "to": bars[-1]["t"].isoformat()}
+            "to": bars[-1]["t"].isoformat(), "merged": bool(old)}

@@ -393,7 +393,7 @@ def mt5_csv(n=400, step=60, start=datetime(2025, 3, 3, 2, 0)):
     return "\n".join(rows), bars
 
 
-def test_parse_price_formats_and_rejects_bad_files():
+def test_parse_price_formats_and_rejects_bad_files(tmp_path):
     text, bars = mt5_csv()
     got = marketdata.parse_prices(text, tz_offset_hours=2)
     assert len(got) == len(bars) and got[0]["t"] == bars[0]["t"] - timedelta(hours=2)   # server time -> UTC
@@ -401,7 +401,7 @@ def test_parse_price_formats_and_rejects_bad_files():
     plain = "time,open,high,low,close\n" + "\n".join(f"{int(b['t'].timestamp())},{b['o']},{b['h']},{b['l']},{b['c']}" for b in bars)
     assert marketdata.parse_prices(plain)[5]["c"] == bars[5]["c"]
     with pytest.raises(ValueError, match="at least 200"):
-        marketdata.parse_prices("\n".join(text.split("\n")[:50]))
+        marketdata.import_prices(tmp_path, "EURUSD", [("x.csv", "\n".join(text.split("\n")[:50]).encode())])
     broken = text.replace(f"{bars[3]['h']:.5f}", "0.50000", 1)
     with pytest.raises(ValueError, match="high/low"):
         marketdata.parse_prices(broken)
@@ -433,3 +433,30 @@ def test_imported_prices_drive_backtests_not_live_tracking(tmp_path, monkeypatch
     assert r["status"] == "done" and not r["report"]["demo"] and r["credits_charged"] == 2
     assert c.post("/api/backtests/quote", json={"market": "GBPUSD", "timeframe": "1H", "days": 30}).json["available"] is False
     assert o.c.delete("/api/admin/prices/EURUSD", headers={"X-CSRF-Token": o.csrf}).json["ok"] and marketdata.get_source(a) is None
+
+
+def histdata_zip(month_bars, month):
+    """A HistData.com 'Generic ASCII' M1 download: zip with DAT_ASCII_*.csv, EST times (UTC-5, no DST), no header."""
+    import io, zipfile
+    est = timedelta(hours=-5)
+    body = "\n".join(f"{b['t'] + est:%Y%m%d %H%M%S};{b['o']:.6f};{b['h']:.6f};{b['l']:.6f};{b['c']:.6f};0" for b in month_bars)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(f"DAT_ASCII_EURUSD_M1_{month}.csv", body)
+        z.writestr(f"DAT_ASCII_EURUSD_M1_{month}.txt", "HistData.com notes " * 100)
+    return f"HISTDATA_COM_ASCII_EURUSD_M1{month}.zip", buf.getvalue()
+
+
+def test_histdata_zips_merge_month_by_month(tmp_path):
+    s = datetime(2025, 3, 3, tzinfo=timezone.utc)
+    m1 = [dict(t=s + timedelta(minutes=i), o=1.1, h=1.1002, l=1.0998, c=1.1001) for i in range(600)]
+    first, second = m1[:350], m1[300:]                      # overlapping months
+    r = marketdata.import_prices(tmp_path, "EURUSD", [histdata_zip(first, "202503")])
+    assert r["timeframe"] == "1m" and r["candles"] == 350 and r["from"] == s.isoformat()   # EST -> UTC automatically
+    r = marketdata.import_prices(tmp_path, "EURUSD", [histdata_zip(second, "202504")])
+    assert r["merged"] and r["candles"] == 600 and r["to"] == m1[-1]["t"].isoformat()
+    src = marketdata.CsvSource(tmp_path)
+    h = src.bars("EURUSD", "1H", s, s + timedelta(hours=10)).bars
+    assert len(h) == 10 and h[0]["t"] == s
+    with pytest.raises(ValueError, match="damaged"):
+        marketdata.import_prices(tmp_path, "EURUSD", [("x.zip", b"PK\x03\x04junk")])

@@ -18,7 +18,7 @@ Settings (environment variables, set on the server — never paste them into a c
 - `BALDING_BANK_NAME`, `BALDING_BANK_ACCOUNT_NAME`, `BALDING_BANK_ACCOUNT_NUMBER`, `BALDING_BANK_BRANCH` real transfer details; without them the app shows fictional DEMO details
 - `BALDING_DEMO=1` demo only: shows password-reset links on screen and lets the backtest page use FICTIONAL prices; demo signals never enter public accuracy. Never in production.
 - `BALDING_TRACKER_HOURLY=1` runs the outcome check every hour inside the app (otherwise use Admin → Operations → Catch up now)
-- Real prices for backtests: `python -m balding.manage import-prices MARKET file.csv [--tz HOURS]` or Admin → Price files (MT5 "Export bars" or any time,open,high,low,close CSV; stored in `data/prices/`)
+- Real prices for backtests: `python -m balding.manage import-prices MARKET file.csv [--tz HOURS]` or Admin → Price files (MT5 "Export bars", HistData.com zips, or any time,open,high,low,close CSV; months merge; stored in `data/prices/`)
 - `BALDING_BACKTEST_MAX_BARS` evaluated candles per backtest (default 500)
 - `BALDING_BACKUP_DIR` where `manage backup` writes archives (default `./backups`)
 Data (SQLite + private uploads) lives in `./data` (change with `BALDING_DATA=/path`).

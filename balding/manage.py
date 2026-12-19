@@ -3,7 +3,7 @@
     python -m balding.manage create-owner --email you@example.com --username owner
     python -m balding.manage promote-owner --username existing_user
     python -m balding.manage backup [--dest backups]
-    python -m balding.manage import-prices EURUSD eurusd_m5.csv [--tz 2]   (real candles you exported; tz = file's UTC offset)
+    python -m balding.manage import-prices EURUSD eurusd_m5.csv [more.csv|histdata.zip ...] [--tz 2]   (real candles you exported; tz = file's UTC offset)
     python -m balding.manage restore backups/balding-backup-....tar.gz --yes   (stop the app first)
 
 The password is typed at a hidden prompt (or BALDING_OWNER_PASSWORD for automated setups).
@@ -39,8 +39,8 @@ def main(argv=None):
     r.add_argument("--yes", action="store_true")
     ip = sub.add_parser("import-prices")
     ip.add_argument("market")
-    ip.add_argument("file")
-    ip.add_argument("--tz", type=float, default=0.0, help="hours the file's times are ahead of UTC (MT5 server time is often 2 or 3)")
+    ip.add_argument("file", nargs="+", help=".csv files or HistData .zip downloads (merged into existing prices)")
+    ip.add_argument("--tz", type=float, default=None, help="hours the file's times are ahead of UTC (MT5 server time is often 2 or 3); default: HistData -5, others 0")
     a = p.parse_args(argv)
     data = Path(os.environ.get("BALDING_DATA", Path(__file__).resolve().parent.parent / "data"))
     if a.cmd == "restore":
@@ -55,7 +55,9 @@ def main(argv=None):
         if m not in pipeline.MARKET_NAMES:
             sys.exit(f"Unknown market {m}. Use one of: {', '.join(pipeline.MARKET_NAMES)}")
         try:
-            out = marketdata.import_prices(data / "prices", m, Path(a.file).read_text(encoding="utf-8-sig"), a.file, a.tz)
+            out = marketdata.import_prices(data / "prices", m, [(f, Path(f).read_bytes()) for f in a.file], a.tz)
+        except UnicodeDecodeError:
+            sys.exit("Not imported: the file is not text. Export as CSV.")
         except ValueError as e:
             sys.exit(f"Not imported: {e}")
         print(f"Imported {out['candles']} {out['timeframe']} candles for {m}, {out['from']} to {out['to']} (UTC).")

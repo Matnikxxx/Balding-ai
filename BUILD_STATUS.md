@@ -97,6 +97,7 @@ Legend: **WORKING+TESTED** · WORKING (untested) · UNFINISHED · BLOCKED
 | Import owner-exported OHLC (MT5 tab file, generic CSV, ISO or unix times, tz offset) with validation | WORKING+TESTED | `test_parse_price_formats_and_rejects_bad_files` |
 | Admin upload/list/remove (fresh password) + CLI `import-prices`; backtests use imported prices, labelled real, not demo | WORKING+TESTED | `test_imported_prices_drive_backtests_not_live_tracking` |
 | Timeframe finer than the file refused before charging; static files never used for live tracking | WORKING+TESTED | same |
+| HistData.com zips (ASCII, MetaTrader, Excel formats), automatic EST→UTC, month-by-month merge | WORKING+TESTED | `test_histdata_zips_merge_month_by_month`; 3 months of M1 (130k candles) imports in 0.6 s |
 | Backtest on a real exported file | NOT RUN | waiting for the owner's file |
 
 ## Next exact task

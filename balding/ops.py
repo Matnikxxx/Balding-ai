@@ -137,17 +137,18 @@ def prices_upload():
     market = (request.form.get("market") or "").upper()
     if market not in pipeline.MARKET_NAMES:
         return jsonify(error="Choose one of the supported markets."), 400
+    tz = None   # blank: automatic (HistData -5, others 0)
+    if (request.form.get("tz") or "").strip():
+        try:
+            tz = float(request.form["tz"])
+            assert -14 <= tz <= 14
+        except (ValueError, AssertionError):
+            return jsonify(error="Time offset must be between -14 and 14 hours."), 400
+    files = [(f.filename or "prices.csv", f.read()) for f in request.files.getlist("file") if f]
+    if not files:
+        return jsonify(error="Attach the exported .csv or .zip file."), 400
     try:
-        tz = float(request.form.get("tz") or 0)
-        assert -14 <= tz <= 14
-    except (ValueError, AssertionError):
-        return jsonify(error="Time offset must be between -14 and 14 hours."), 400
-    f = request.files.get("file")
-    if not f:
-        return jsonify(error="Attach the exported .csv file."), 400
-    try:
-        text = f.read().decode("utf-8-sig", errors="strict")
-        out = marketdata.import_prices(_prices_dir(), market, text, f.filename or "prices.csv", tz)
+        out = marketdata.import_prices(_prices_dir(), market, files, tz)
     except UnicodeDecodeError:
         return jsonify(error="The file is not text. Export as CSV."), 400
     except ValueError as e:

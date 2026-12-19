@@ -160,19 +160,20 @@ async function loadPrices(box) {
   const market = el("select", { name: "market", "aria-label": "Market" },
     ...Object.values(mk.markets).flat().map(([k, n]) => el("option", { value: k }, n)));
   const f = el("form", { class: "card" }, el("h3", {}, "Import real prices"),
-    el("p", { class: "dim" }, "Export candles from your own MT5 (right-click chart → Symbols → Bars → Export) or TradingView, then upload the .csv here. "
-      + "One file per market replaces the old one. Max 10 MB: 5M or 15M candles cover months. Backtests then run on these real prices."),
+    el("p", { class: "dim" }, "Upload candles exported from MT5 (Symbols → Bars → Export) or HistData.com zip files (M1, Generic ASCII or MetaTrader format; "
+      + "no need to unzip). You can pick several months at once; new months are added to that market's existing prices. Max 10 MB per upload. "
+      + "Backtests then run on these real prices."),
     el("label", { class: "field" }, el("span", {}, "Market"), market),
-    el("label", { class: "field" }, el("span", {}, "File's time zone: hours ahead of UTC (MT5 server time is often 2 or 3; TradingView unix times: 0)"),
-      el("input", { type: "number", name: "tz", step: "0.5", value: "0" })),
-    el("label", { class: "field" }, el("span", {}, "Price file (.csv)"), el("input", { type: "file", name: "file", accept: ".csv,.txt,text/csv", required: true })),
+    el("label", { class: "field" }, el("span", {}, "File's time zone: hours ahead of UTC. Leave blank for automatic (HistData −5, others 0). Your MT5 server: 2"),
+      el("input", { type: "number", name: "tz", step: "0.5", placeholder: "automatic" })),
+    el("label", { class: "field" }, el("span", {}, "Price files (.csv or .zip)"), el("input", { type: "file", name: "file", multiple: true, accept: ".csv,.txt,.zip,text/csv,application/zip", required: true })),
     el("button", { class: "btn", type: "submit" }, "Import"), el("p", { class: "hint", role: "status" }));
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     f.lastChild.textContent = "Checking…";
     try {
       const r = await api("/api/admin/prices", { method: "POST", body: new FormData(f) });
-      alert(`Imported ${r.candles} ${r.timeframe} candles for ${r.market}: ${fmtDate(r.from)} to ${fmtDate(r.to)}.`);
+      alert(`${r.market} now has ${r.candles} ${r.timeframe} candles: ${fmtDate(r.from)} to ${fmtDate(r.to)}.${r.merged ? " (added to existing prices)" : ""}`);
       loadPrices(box);
     } catch (e) { f.lastChild.textContent = e.message; }
   };
