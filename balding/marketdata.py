@@ -9,6 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from pathlib import Path
+import bisect
+import json
 import zlib
 
 import numpy as np
@@ -45,7 +48,11 @@ class Source:
     name = "none"
     label = ""
     demo = False
+    live = False     # True only for a source that keeps receiving new prices (needed for forward tracking)
     base_tf = "1m"   # finest resolution available; used to settle same-candle stop/target order
+
+    def base(self, market: str) -> str:
+        return self.base_tf
 
     def base_bars(self, market: str, start: datetime, end: datetime) -> Bars:
         raise NotImplementedError
@@ -65,7 +72,7 @@ class MemorySource(Source):
     """Fixed bars handed in by a test. `licensed=True` lets tests exercise the real tracking path."""
 
     def __init__(self, data: dict, base_tf="1m", licensed=True, missing=None, name="test-fixture"):
-        self.data, self.base_tf, self.demo, self.name = data, base_tf, not licensed, name
+        self.data, self.base_tf, self.demo, self.live, self.name = data, base_tf, not licensed, licensed, name
         self.label, self._missing = "Test fixture (fictional)", missing or {}
 
     def base_bars(self, market, start, end):
@@ -121,13 +128,145 @@ class DemoSource(Source):
 
 
 def get_source(app):
-    """The source for backtests: a test fixture, fictional demo data (demo mode only), or None (nothing licensed)."""
+    """The source for backtests: a test fixture, the owner's imported price files (real prices), fictional demo
+    data (demo mode only), or None."""
     if app.config.get("DATA_SOURCE") is not None:
         return app.config["DATA_SOURCE"]
+    csv = CsvSource(app.config["DATA"] / "prices")
+    if csv.markets():
+        return csv
     return DemoSource() if app.config.get("DEMO") else None
 
 
 def tracking_source(app):
     """Forward accuracy needs a licensed source of real prices. Fictional data never tracks real signals."""
     s = get_source(app)
-    return s if s is not None and not s.demo else None
+    return s if s is not None and s.live else None
+
+
+# ------------------------------------------------------------------ owner-imported price files
+
+def parse_prices(text: str, tz_offset_hours: float = 0.0) -> list:
+    """Candles from an MT5 'Export bars' file or a plain CSV (time/date, open, high, low, close).
+    Times are converted to UTC with the file's offset (MT5 exports broker server time, often UTC+2/+3)."""
+    lines = [l for l in text.replace("\r", "").split("\n") if l.strip()]
+    if not lines:
+        raise ValueError("The file is empty.")
+    delim = max("\t,;", key=lambda d: lines[0].count(d))
+    rows = [[c.strip().strip('"') for c in l.split(delim)] for l in lines]
+    head = [h.strip("<>").lower() for h in rows[0]]
+    if any(h in head for h in ("open", "close")):
+        rows = rows[1:]
+    elif len(rows[0]) < 5:
+        raise ValueError("Each line needs a time plus open, high, low and close.")
+    else:  # no header: date[,time],open,high,low,close
+        head = ["date", "time", "open", "high", "low", "close"] if ":" in rows[0][1] else ["time", "open", "high", "low", "close"]
+    col = {k: head.index(k) for k in ("open", "high", "low", "close") if k in head}
+    if len(col) < 4:
+        raise ValueError("Could not find open, high, low and close columns.")
+    tkey = next((k for k in ("time", "datetime", "timestamp", "date") if k in head), None)
+    shift = timedelta(hours=tz_offset_hours)
+    out = []
+    for n, r in enumerate(rows, 2):
+        try:
+            if "date" in head and "time" in head and ":" in r[head.index("time")]:
+                ts = f"{r[head.index('date')]} {r[head.index('time')]}"
+            else:
+                ts = r[head.index(tkey)]
+            ts = ts.replace(".", "-") if ts[:4].isdigit() and ts[4:5] == "." else ts
+            if ts.replace(".", "").isdigit():
+                v = float(ts)
+                t = datetime.fromtimestamp(v / 1000 if v > 1e11 else v, timezone.utc)
+            else:
+                t = datetime.fromisoformat(ts.replace("Z", "+00:00").replace("T", " "))
+                t = (t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t.astimezone(timezone.utc)) - shift
+            o, h, l, c = (float(r[col[k]]) for k in ("open", "high", "low", "close"))
+        except (ValueError, IndexError, TypeError):
+            raise ValueError(f"Line {n} could not be read: {lines[n - 1][:60]}")
+        if not (h >= max(o, c) and l <= min(o, c) and l > 0):
+            raise ValueError(f"Line {n}: high/low do not contain open/close.")
+        out.append(dict(t=t, o=o, h=h, l=l, c=c))
+    out.sort(key=lambda b: b["t"])
+    dedup = [b for i, b in enumerate(out) if i == 0 or b["t"] != out[i - 1]["t"]]
+    if len(dedup) < 200:
+        raise ValueError(f"Only {len(dedup)} candles. Export at least 200 (more is better).")
+    return dedup
+
+
+def interval_tf(bars: list) -> str:
+    gaps = sorted(int((b["t"] - a["t"]).total_seconds() // 60) for a, b in zip(bars, bars[1:]))
+    step = gaps[len(gaps) // 10]   # the common candle spacing (weekend/holiday gaps are larger)
+    tf = next((k for k, v in TF_MIN.items() if v == step), None)
+    if not tf:
+        raise ValueError(f"Candles are {step} minutes apart; supported: 1, 5, 15, 30, 60, 240 or 1440 minutes.")
+    return tf
+
+
+class CsvSource(Source):
+    """Real prices the owner exported from their own platform. Static files: used for backtests, not live tracking."""
+    name, demo, live = "owner-files", False, False
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+
+    def markets(self):
+        return sorted(p.stem for p in self.folder.glob("*.json")) if self.folder.exists() else []
+
+    @property
+    def label(self):
+        return "Real prices from the owner's imported files"
+
+    def _load(self, market):
+        f = self.folder / f"{market}.json"
+        if not f.exists():
+            return None
+        return _load_json(str(f), f.stat().st_mtime)
+
+    def base(self, market):
+        d = self._load(market)
+        return d["tf"] if d else "1m"
+
+    def coverage(self, market):
+        d = self._load(market)
+        return (d["bars"][0]["t"], d["bars"][-1]["t"]) if d else None
+
+    def base_bars(self, market, start, end):
+        d = self._load(market)
+        if not d:
+            return Bars()
+        ts = d["ts"]
+        i0, i1 = bisect.bisect_left(ts, start), bisect.bisect_left(ts, end)
+        return Bars(d["bars"][i0:i1])
+
+    def bars(self, market, tf, start, end):
+        b = self.base_bars(market, floor_time(start, tf), end)
+        out = aggregate(b.bars, tf) if tf != self.base(market) else b.bars
+        return Bars([x for x in out if start <= x["t"] < end])
+
+    def info(self):
+        out = []
+        for m in self.markets():
+            d = self._load(m)
+            out.append({"market": m, "timeframe": d["tf"], "candles": len(d["bars"]), "from": d["bars"][0]["t"].isoformat(),
+                        "to": d["bars"][-1]["t"].isoformat(), "file": d["file"], "tz_offset_hours": d["tz"]})
+        return out
+
+
+@lru_cache(maxsize=8)
+def _load_json(path, mtime):
+    raw = json.loads(Path(path).read_text())
+    bars = [dict(t=datetime.fromtimestamp(t, timezone.utc), o=o, h=h, l=l, c=c) for t, o, h, l, c in raw["bars"]]
+    return {"tf": raw["tf"], "bars": bars, "ts": [b["t"] for b in bars], "file": raw["file"], "tz": raw["tz"]}
+
+
+def import_prices(folder, market: str, text: str, filename: str, tz_offset_hours: float = 0.0) -> dict:
+    """Validate and store one market's candles (replaces that market's previous file)."""
+    bars = parse_prices(text, tz_offset_hours)
+    tf = interval_tf(bars)
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{market}.json").write_text(json.dumps({
+        "tf": tf, "file": Path(filename).name[:80], "tz": tz_offset_hours,
+        "bars": [[int(b["t"].timestamp()), b["o"], b["h"], b["l"], b["c"]] for b in bars]}))
+    return {"market": market, "timeframe": tf, "candles": len(bars), "from": bars[0]["t"].isoformat(),
+            "to": bars[-1]["t"].isoformat()}

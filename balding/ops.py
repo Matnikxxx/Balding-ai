@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, g, jsonify, request
 
-from . import auth, marketdata, tracking
+from . import auth, marketdata, pipeline, tracking
 from .models import Backtest, Batch, Order, Scan, SiteSetting, User, db
 
 bp = Blueprint("ops", __name__)
@@ -120,6 +120,51 @@ def ops_update():
     return ops()
 
 
+def _prices_dir():
+    return current_app.config["DATA"] / "prices"
+
+
+@bp.get("/api/admin/prices")
+@owner
+def prices_list():
+    return jsonify(files=marketdata.CsvSource(_prices_dir()).info())
+
+
+@bp.post("/api/admin/prices")
+@owner_fresh
+def prices_upload():
+    """Owner uploads real candles exported from their own platform. Licence for the data is the owner's."""
+    market = (request.form.get("market") or "").upper()
+    if market not in pipeline.MARKET_NAMES:
+        return jsonify(error="Choose one of the supported markets."), 400
+    try:
+        tz = float(request.form.get("tz") or 0)
+        assert -14 <= tz <= 14
+    except (ValueError, AssertionError):
+        return jsonify(error="Time offset must be between -14 and 14 hours."), 400
+    f = request.files.get("file")
+    if not f:
+        return jsonify(error="Attach the exported .csv file."), 400
+    try:
+        text = f.read().decode("utf-8-sig", errors="strict")
+        out = marketdata.import_prices(_prices_dir(), market, text, f.filename or "prices.csv", tz)
+    except UnicodeDecodeError:
+        return jsonify(error="The file is not text. Export as CSV."), 400
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(out)
+
+
+@bp.delete("/api/admin/prices/<market>")
+@owner_fresh
+def prices_delete(market):
+    f = _prices_dir() / f"{market.upper()}.json"
+    if market.upper() not in pipeline.MARKET_NAMES or not f.exists():
+        return jsonify(error="No file for that market."), 404
+    f.unlink()
+    return jsonify(ok=True)
+
+
 @bp.post("/api/admin/tracker/catch-up")
 @owner
 def catch_up_now():
@@ -165,7 +210,11 @@ def readiness():
     out.append(_check("Password-reset email", "blocked", "No email provider connected. Use Admin → Recovery link meanwhile."))
     src = marketdata.tracking_source(app)
     out.append(_check("Licensed market data (accuracy + backtests)", "ok" if src else "blocked",
-                      src.label if src else "None connected. Signals stay UNVERIFIED and backtests are off (demo mode uses fictional data)."))
+                      src.label if src else "No live feed connected. Signals stay UNVERIFIED (demo mode uses fictional data)."))
+    files = marketdata.CsvSource(data / "prices").info()
+    out.append(_check("Imported price files (backtests)", "ok" if files else "warn",
+                      ", ".join(f"{f['market']} {f['timeframe']} {f['from'][:10]}..{f['to'][:10]}" for f in files)
+                      if files else "None. Admin → Price files, or: python -m balding.manage import-prices"))
     hourly = os.environ.get("BALDING_TRACKER_HOURLY") == "1"
     out.append(_check("Scheduled outcome check", "ok" if hourly else "warn",
                       "Runs hourly inside the app." if hourly else "Not scheduled. Use Catch up now, or set BALDING_TRACKER_HOURLY=1."))

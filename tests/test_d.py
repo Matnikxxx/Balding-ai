@@ -379,3 +379,57 @@ def test_13_restart_keeps_records_and_access(app, owner, tmp_path):
     assert c2.me()["credits"] == 2 and c2.get("/api/history").json["history"][0]["id"] == s["id"]
     assert o2.get(f"/api/scans/{s['id']}").status_code == 404
     assert o2.get(f"/api/uploads/{s['upload_id']}/image").status_code == 404
+
+
+# ------------------------------------------------------------------ owner-imported price files
+
+def mt5_csv(n=400, step=60, start=datetime(2025, 3, 3, 2, 0)):
+    """An MT5 'Export bars' file (tab separated, broker server time) built from the demo walk."""
+    src = marketdata.DemoSource()
+    s = start.replace(tzinfo=timezone.utc)
+    bars = src.bars("EURUSD", "1H", s, s + timedelta(minutes=step * n)).bars
+    rows = ["<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>"]
+    rows += [f"{b['t']:%Y.%m.%d}\t{b['t']:%H:%M:%S}\t{b['o']:.5f}\t{b['h']:.5f}\t{b['l']:.5f}\t{b['c']:.5f}\t10\t0\t1" for b in bars]
+    return "\n".join(rows), bars
+
+
+def test_parse_price_formats_and_rejects_bad_files():
+    text, bars = mt5_csv()
+    got = marketdata.parse_prices(text, tz_offset_hours=2)
+    assert len(got) == len(bars) and got[0]["t"] == bars[0]["t"] - timedelta(hours=2)   # server time -> UTC
+    assert marketdata.interval_tf(got) == "1H"
+    plain = "time,open,high,low,close\n" + "\n".join(f"{int(b['t'].timestamp())},{b['o']},{b['h']},{b['l']},{b['c']}" for b in bars)
+    assert marketdata.parse_prices(plain)[5]["c"] == bars[5]["c"]
+    with pytest.raises(ValueError, match="at least 200"):
+        marketdata.parse_prices("\n".join(text.split("\n")[:50]))
+    broken = text.replace(f"{bars[3]['h']:.5f}", "0.50000", 1)
+    with pytest.raises(ValueError, match="high/low"):
+        marketdata.parse_prices(broken)
+
+
+def test_imported_prices_drive_backtests_not_live_tracking(tmp_path, monkeypatch):
+    monkeypatch.setenv("BALDING_BACKTEST_MAX_BARS", "6")
+    a = create_app(tmp_path / "data", run_jobs_inline=True, demo=False)
+    o = make_owner(a) and Client(a)
+    o.login("owner")
+    text, _ = mt5_csv()
+    from io import BytesIO
+    up = lambda m, body: o.post("/api/admin/prices", data={"market": m, "tz": "2", "file": (BytesIO(body.encode()), "EURUSDH1.csv")},
+                                content_type="multipart/form-data")
+    assert up("NOPE", text).status_code == 400
+    assert up("EURUSD", "junk").status_code == 400
+    r = up("EURUSD", text).json
+    assert r["timeframe"] == "1H" and r["candles"] == 400
+    assert o.get("/api/admin/prices").json["files"][0]["market"] == "EURUSD"
+    src = marketdata.get_source(a)
+    assert src.label.startswith("Real prices") and not src.demo and marketdata.tracking_source(a) is None
+    c, _ = user_with_credits(a, "ria", 5)
+    q = c.post("/api/backtests/quote", json={"market": "EURUSD", "timeframe": "15M", "days": 30}).json
+    assert q["available"] is False and "cannot build 15M" in q["reason"]
+    q = c.post("/api/backtests/quote", json={"market": "EURUSD", "timeframe": "1H", "days": 30}).json
+    assert q["available"] and q["coverage"]["evaluated"] == 6
+    bid = run_bt(c).json["backtest_id"]
+    r = c.get(f"/api/backtests/{bid}").json
+    assert r["status"] == "done" and not r["report"]["demo"] and r["credits_charged"] == 2
+    assert c.post("/api/backtests/quote", json={"market": "GBPUSD", "timeframe": "1H", "days": 30}).json["available"] is False
+    assert o.c.delete("/api/admin/prices/EURUSD", headers={"X-CSRF-Token": o.csrf}).json["ok"] and marketdata.get_source(a) is None

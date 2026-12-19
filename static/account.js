@@ -270,7 +270,7 @@ async function openScan(id) {
 async function admin() {
   if (!ME.is_owner) { page("Not allowed", el("p", {}, "This page is for the owner.")); return; }
   const [st, ord] = await Promise.all([api("/api/admin/stats"), api("/api/admin/orders")]);
-  const usersBox = el("div"), scansBox = el("div"), adjBox = el("div"), refBox = el("div"), siteBox = el("div"), opsBox = el("div"), readyBox = el("div");
+  const usersBox = el("div"), scansBox = el("div"), adjBox = el("div"), refBox = el("div"), siteBox = el("div"), opsBox = el("div"), readyBox = el("div"), pricesBox = el("div");
   page("Owner dashboard",
     el("div", { class: "stats" }, stat("Users", st.users), stat("Valid scans", st.valid_scans), stat("Approved revenue", st.approved_revenue), stat("Pending payments", st.pending_payments)),
     el("h3", {}, "Pending payments"), ...(ord.pending.length ? ord.pending.map(orderCard) : [el("p", { class: "dim" }, "None pending.")]),
@@ -280,6 +280,7 @@ async function admin() {
     el("details", { ontoggle: (e) => e.target.open && loadAdj(adjBox) }, el("summary", { class: "btn" }, "Adjustment history"), adjBox),
     el("details", { ontoggle: (e) => e.target.open && loadRefs(refBox) }, el("summary", { class: "btn" }, "Referrals"), refBox),
     el("details", { ontoggle: (e) => e.target.open && loadOps(opsBox) }, el("summary", { class: "btn" }, "Operations: pause, limits, costs, tracking"), opsBox),
+    el("details", { ontoggle: (e) => e.target.open && loadPrices(pricesBox) }, el("summary", { class: "btn" }, "Price files for backtests"), pricesBox),
     el("details", { ontoggle: (e) => e.target.open && loadReadiness(readyBox) }, el("summary", { class: "btn" }, "Readiness checklist"), readyBox),
     el("details", { ontoggle: (e) => e.target.open && loadSite(siteBox) }, el("summary", { class: "btn" }, "Public site: tagline, counters, testimonials"), siteBox));
 }

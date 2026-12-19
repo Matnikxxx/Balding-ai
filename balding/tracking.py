@@ -140,7 +140,7 @@ def link_scan(scan: Scan, res: dict, demo: bool):
 def _check_current(c: CanonicalSignal, src) -> str | None:
     """None if the source price at upload time matches the chart's last price; else why it cannot be tracked."""
     pub = aware(c.published_at)
-    near = src.bars(c.market, src.base_tf, pub - timedelta(minutes=30), pub + timedelta(minutes=1)).bars
+    near = src.bars(c.market, src.base(c.market), pub - timedelta(minutes=30), pub + timedelta(minutes=1)).bars
     if not near:
         return "The data source has no price at the upload time."
     p, last = near[-1]["c"], float(c.last_price) if c.last_price is not None else None
@@ -161,7 +161,6 @@ def catch_up(app, at: datetime | None = None) -> dict:
         out = {"ok": False, "checked": 0, "reason": "No licensed market-data source is connected. Signals stay UNVERIFIED."}
         _save_run(out, at)
         return out
-    cur = marketdata.floor_time(at, src.base_tf)  # bars starting before this are complete
     todo = (CanonicalSignal.query.filter(CanonicalSignal.demo.is_(False))
             .filter(CanonicalSignal.status.in_(["UNVERIFIED", "WAITING", "OPEN"]))
             .order_by(CanonicalSignal.published_at).all())
@@ -170,6 +169,7 @@ def catch_up(app, at: datetime | None = None) -> dict:
         if c.status == "UNVERIFIED" and c.checked_until is not None:
             continue  # decided: not trackable
         pub = aware(c.published_at)
+        cur = marketdata.floor_time(at, src.base(c.market))  # bars starting before this are complete
         if c.checked_until is None:
             why = _check_current(c, src)
             c.source = src.name
@@ -178,13 +178,13 @@ def catch_up(app, at: datetime | None = None) -> dict:
                 n += 1
                 continue
             c.status, c.status_reason = "WAITING", None
-            start = marketdata.floor_time(pub, src.base_tf) + timedelta(minutes=marketdata.TF_MIN[src.base_tf])
+            start = marketdata.floor_time(pub, src.base(c.market)) + timedelta(minutes=marketdata.TF_MIN[src.base(c.market)])
         else:
             start = aware(c.checked_until)
         hz = pub + HORIZON
         end = min(cur, hz)
         if end > start:
-            got = src.bars(c.market, src.base_tf, start, end)
+            got = src.bars(c.market, src.base(c.market), start, end)
             gap = min((a for a, _ in got.missing), default=None)
             st = _state(c)
             d = {"direction": c.direction, "entry": float(c.entry), "sl": float(c.sl), "tp": float(c.tp)}

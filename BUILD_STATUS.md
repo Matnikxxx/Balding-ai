@@ -1,4 +1,4 @@
-# BUILD STATUS — updated 2026-12-18 (milestone D)
+# BUILD STATUS — updated 2026-12-19 (price-file import)
 
 Legend: **WORKING+TESTED** · WORKING (untested) · UNFINISHED · BLOCKED
 
@@ -91,7 +91,16 @@ Legend: **WORKING+TESTED** · WORKING (untested) · UNFINISHED · BLOCKED
 | Real phones, real broker screenshots | NOT TESTED | |
 | Password-reset email | BLOCKED | no email provider |
 
+## After D — real prices for backtests
+| Item | Status | Evidence |
+|---|---|---|
+| Import owner-exported OHLC (MT5 tab file, generic CSV, ISO or unix times, tz offset) with validation | WORKING+TESTED | `test_parse_price_formats_and_rejects_bad_files` |
+| Admin upload/list/remove (fresh password) + CLI `import-prices`; backtests use imported prices, labelled real, not demo | WORKING+TESTED | `test_imported_prices_drive_backtests_not_live_tracking` |
+| Timeframe finer than the file refused before charging; static files never used for live tracking | WORKING+TESTED | same |
+| Backtest on a real exported file | NOT RUN | waiting for the owner's file |
+
 ## Next exact task
-Owner decisions, not code: (1) choose and license a market-data provider (may cost money; needs your approval) so
+Owner: export one market's candles (MT5 → Symbols → Bars → Export, 1H or 15M, as many months as allowed) and send the
+file; I import it and run the backtest. Then owner decisions, not code: (1) choose and license a market-data provider (may cost money; needs your approval) so
 outcome tracking and backtests can run on real prices; (2) choose a host with persistent disk + HTTPS; (3) choose an
 email provider. Then: implement that provider's `Source` adapter and test it against a week of real data.

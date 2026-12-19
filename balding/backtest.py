@@ -35,6 +35,10 @@ def coverage(src, market, tf, days, at=None):
     cov = src.coverage(market) if src else None
     if not cov:
         return None
+    base = marketdata.TF_MIN[src.base(market)]
+    if marketdata.TF_MIN[tf] < base or marketdata.TF_MIN[tf] % base:
+        return {"evaluated": 0, "note": f"The price data for this market is in {src.base(market)} candles; "
+                                       f"it cannot build {tf} candles. Choose a higher timeframe."}
     m = timedelta(minutes=marketdata.TF_MIN[tf])
     end = marketdata.floor_time(min(at, cov[1] + m), tf)          # bars starting before end are complete
     want = end - timedelta(days=days)
@@ -61,7 +65,7 @@ def quote(user, market, tf, days, mtf):
     src = marketdata.get_source(current_app)
     if src is None:
         return {"available": False, "reason": "No licensed historical data source is connected, so backtesting is "
-                "switched off. It will open when the owner connects an approved data provider."}
+                "switched off. It will open when the owner imports price files or connects an approved data provider."}
     cov = coverage(src, market, tf, days)
     if not cov or not cov["evaluated"]:
         return {"available": False, "reason": (cov or {}).get("note", "This source does not cover this market.")}
@@ -169,8 +173,9 @@ def run(app, bid):
             first = cov["first_eval"]
             st = json.loads(job.state) if job.state else {"open": None, "cool": -1, "trades": []}
             finer = None
-            if src.base_tf != job.timeframe:
-                finer = lambda b: src.bars(job.market, src.base_tf, b["t"], b["t"] + m).bars or None
+            base = src.base(job.market)
+            if base != job.timeframe:
+                finer = lambda b: src.bars(job.market, base, b["t"], b["t"] + m).bars or None
             htf = pipeline.HTF.get(job.timeframe) if job.mtf else None
             with tempfile.TemporaryDirectory() as tmp:
                 for idx in range(job.progress, job.total):
@@ -212,7 +217,7 @@ def _decide(bt, bars, k, m, htf, src, tmp, st):
         decided = bars[k]["t"] + m
         hm = timedelta(minutes=marketdata.TF_MIN[htf])
         hbars = src.bars(bt.market, htf, decided - WARMUP * hm, decided).bars   # HTF candles STARTED before decision
-        cut = src.bars(bt.market, src.base_tf, marketdata.floor_time(decided - timedelta(seconds=1), htf), decided).bars
+        cut = src.bars(bt.market, src.base(bt.market), marketdata.floor_time(decided - timedelta(seconds=1), htf), decided).bars
         if hbars and cut:  # the forming HTF candle is rebuilt only from candles already closed
             part = marketdata.aggregate(cut, htf)[-1]
             hbars = [x for x in hbars if x["t"] < part["t"]] + [part]

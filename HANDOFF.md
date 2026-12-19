@@ -7,7 +7,8 @@
 | **HTTPS** (domain + certificate, e.g. a reverse proxy) | passwords, screenshots, payment proofs | Not set up. Then set `BALDING_SECURE_COOKIES=1`. |
 | **Tesseract OCR** on the server | reads the price axis | `apt-get install tesseract-ocr` (free, runs locally, not metered). |
 | **Email provider** | password-reset emails | Not connected. Until then: Admin → user → Recovery link, sent by you. |
-| **Licensed market data** (intraday OHLC, the 18 markets) | outcome tracking (/accuracy) and backtests | Not connected. Without it every signal stays UNVERIFIED and backtests are off. The code has one interface (`balding/marketdata.py: Source`) to plug a provider into. Choose a provider whose licence allows this use; it may cost money. I will not connect one without your approval. |
+| **Your own price files** (OHLC export from MT5/TradingView) | backtests on real prices | Free. Admin → Price files for backtests, or `python -m balding.manage import-prices EURUSD file.csv --tz 2`. One file per market; set `--tz` to the file's hours ahead of UTC (MT5 server time). You are responsible for your broker's/platform's terms on reusing its data. Static files never drive live outcome tracking. |
+| **Licensed market data** (live intraday OHLC, the 18 markets) | outcome tracking (/accuracy) | Not connected. Without it every signal stays UNVERIFIED. The code has one interface (`balding/marketdata.py: Source`) to plug a provider into. Choose a provider whose licence allows this use; it may cost money. I will not connect one without your approval. |
 | Scheduler | hourly outcome check | Built in (`BALDING_TRACKER_HOURLY=1`) if the app runs continuously; otherwise press Catch up now. |
 | Backups off the server | recovery | `python -m balding.manage backup` daily, then copy the archive somewhere private. |
 

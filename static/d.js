@@ -155,6 +155,34 @@ async function loadOps(box) {
       el("button", { class: "btn", onclick: async () => { const r = await post("/api/admin/tracker/catch-up"); alert(r.ok ? `Checked ${r.checked} signals.` : r.reason); loadOps(box); } }, "Catch up now")),
     accuracyBlock(o.performance, "Market / timeframe performance (real signals only)", `Rates shown after ${o.performance.min_resolved} resolved.`));
 }
+async function loadPrices(box) {
+  const [p, mk] = await Promise.all([api("/api/admin/prices"), api("/api/markets")]);
+  const market = el("select", { name: "market", "aria-label": "Market" },
+    ...Object.values(mk.markets).flat().map(([k, n]) => el("option", { value: k }, n)));
+  const f = el("form", { class: "card" }, el("h3", {}, "Import real prices"),
+    el("p", { class: "dim" }, "Export candles from your own MT5 (right-click chart → Symbols → Bars → Export) or TradingView, then upload the .csv here. "
+      + "One file per market replaces the old one. Max 10 MB: 5M or 15M candles cover months. Backtests then run on these real prices."),
+    el("label", { class: "field" }, el("span", {}, "Market"), market),
+    el("label", { class: "field" }, el("span", {}, "File's time zone: hours ahead of UTC (MT5 server time is often 2 or 3; TradingView unix times: 0)"),
+      el("input", { type: "number", name: "tz", step: "0.5", value: "0" })),
+    el("label", { class: "field" }, el("span", {}, "Price file (.csv)"), el("input", { type: "file", name: "file", accept: ".csv,.txt,text/csv", required: true })),
+    el("button", { class: "btn", type: "submit" }, "Import"), el("p", { class: "hint", role: "status" }));
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    f.lastChild.textContent = "Checking…";
+    try {
+      const r = await api("/api/admin/prices", { method: "POST", body: new FormData(f) });
+      alert(`Imported ${r.candles} ${r.timeframe} candles for ${r.market}: ${fmtDate(r.from)} to ${fmtDate(r.to)}.`);
+      loadPrices(box);
+    } catch (e) { f.lastChild.textContent = e.message; }
+  };
+  box.replaceChildren(f, ...(p.files.length ? p.files.map((x) => el("div", { class: "card small row-card" },
+    el("div", {}, el("b", {}, `${x.market} · ${x.timeframe}`), el("div", { class: "dim" }, `${x.candles} candles · ${fmtDate(x.from)} – ${fmtDate(x.to)} · ${x.file}`)),
+    el("button", { class: "btn bad-btn", onclick: async () => {
+      if (!confirm(`Remove ${x.market} prices?`)) return;
+      try { await api(`/api/admin/prices/${x.market}`, { method: "DELETE" }); loadPrices(box); } catch (e) { alert(e.message); } } }, "Remove")))
+    : [el("p", { class: "dim" }, "No price files yet. Backtests are off until you import one.")]));
+}
 async function loadReadiness(box) {
   const r = await api("/api/admin/readiness");
   const ico = { ok: ["✓", "ok"], warn: ["!", "warn-t"], blocked: ["✗", "bad"] };
